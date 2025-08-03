@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+
+{% block title %}Monitoring - Multi-Agent System{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <h1 class="mb-4">
+            <i class="fas fa-chart-line"></i> Monitoring
+            <span class="badge bg-{{ 'success' if system_health == 'good' else 'warning' }} ms-2">
+                Santé: {{ system_health }}
+            </span>
+        </h1>
+    </div>
+</div>
+
+<!-- Real-time Metrics -->
+<div class="row mb-4">
+    <div class="col-md-3">
+        <div class="card">
+            <div class="card-body text-center">
+                <h5>CPU</h5>
+                <canvas id="cpuGauge" width="150" height="150"></canvas>
+                <p class="mb-0 mt-2" id="cpuValue">0%</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card">
+            <div class="card-body text-center">
+                <h5>Mémoire</h5>
+                <canvas id="memoryGauge" width="150" height="150"></canvas>
+                <p class="mb-0 mt-2" id="memoryValue">0%</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card">
+            <div class="card-body text-center">
+                <h5>Disque</h5>
+                <canvas id="diskGauge" width="150" height="150"></canvas>
+                <p class="mb-0 mt-2" id="diskValue">0%</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card">
+            <div class="card-body text-center">
+                <h5>Réseau</h5>
+                <canvas id="networkGauge" width="150" height="150"></canvas>
+                <p class="mb-0 mt-2" id="networkValue">0 MB/s</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Performance Charts -->
+<div class="row mb-4">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0">Performance Système</h5>
+            </div>
+            <div class="card-body">
+                <canvas id="performanceChart" height="200"></canvas>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0">Activité des Agents</h5>
+            </div>
+            <div class="card-body">
+                <canvas id="agentActivityChart" height="200"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Alerts and Logs -->
+<div class="row">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">Alertes Actives</h5>
+                <span class="badge bg-danger" id="alertCount">{{ alerts|length }}</span>
+            </div>
+            <div class="card-body">
+                <div class="alert-list" id="alertList">
+                    {% if alerts %}
+                        {% for alert in alerts %}
+                        <div class="alert alert-{{ alert.severity }} alert-dismissible">
+                            <strong>{{ alert.title }}</strong>
+                            <p class="mb-0">{{ alert.message }}</p>
+                            <small class="text-muted">{{ alert.timestamp }}</small>
+                            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                        </div>
+                        {% endfor %}
+                    {% else %}
+                        <p class="text-muted text-center">Aucune alerte active</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0">Logs Système</h5>
+            </div>
+            <div class="card-body">
+                <div class="log-viewer" id="logViewer">
+                    <pre class="mb-0" style="max-height: 400px; overflow-y: auto;">
+                        <!-- Logs loaded dynamically -->
+                    </pre>
+                </div>
+            </div>
+            <div class="card-footer">
+                <div class="btn-group" role="group">
+                    <button class="btn btn-sm btn-outline-secondary" onclick="filterLogs('all')">Tous</button>
+                    <button class="btn btn-sm btn-outline-info" onclick="filterLogs('info')">Info</button>
+                    <button class="btn btn-sm btn-outline-warning" onclick="filterLogs('warning')">Warning</button>
+                    <button class="btn btn-sm btn-outline-danger" onclick="filterLogs('error')">Erreur</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="{{ url_for('static', filename='js/monitoring.js') }}"></script>
+{% endblock %}

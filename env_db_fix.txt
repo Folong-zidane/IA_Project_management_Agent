@@ -1,0 +1,845 @@
+# CONTEXTE DE CODE CORRIGÉ POUR LES ERREURS D'API ET DE BDD - dim. 20 juil. 2025 19:28:11 WAT
+
+---
+## 📄 Fichier : main.py
+
+```python
+#!/usr/bin/env python3
+"""
+Point d'entrée principal du système multi-agents
+"""
+import sys
+import os
+import asyncio
+from pathlib import Path
+
+# Ajouter le répertoire racine au path
+sys.path.insert(0, str(Path(__file__).parent))
+
+from interface.cli import CLI
+from interface.web_interface import WebInterface
+from config.settings import Settings
+
+project_root = Path(__file__).parent.resolve()
+def main():
+    """Point d'entrée principal"""
+    if len(sys.argv) < 2:
+        print("Usage: python main.py [cli|web|test]")
+        sys.exit(1)
+    
+    mode = sys.argv[1].lower()
+    
+    if mode == "cli":
+        # Lancer l'interface CLI
+        cli = CLI()
+        cli.run()
+    elif mode == "web":
+        # --- DÉBUT DE LA CORRECTION ---
+        # Lancer l'interface web en utilisant sa propre méthode run()
+        # Cela garantit que le serveur SocketIO est démarré correctement.
+        web_app = WebInterface(host="0.0.0.0", port=8001, debug=True)
+        web_app.run()
+        # --- FIN DE LA CORRECTION ---
+    elif mode == "test":
+        # Mode test
+        #from tests.test_runner import run_all_tests
+        #run_all_tests()
+        print("Mode test non implémenté dans ce script.")
+
+    else:
+        print(f"Mode inconnu: {mode}")
+        sys.exit(1)
+
+if __name__ == "__main__":
+    main()
+```
+
+---
+## 📄 Fichier : persistence/models.py
+
+```python
+"""
+SQLAlchemy models for the multi-agent system.
+"""
+"""
+SQLAlchemy models for the multi-agent system.
+"""
+
+import json
+from datetime import datetime
+from typing import Dict, Any, List, Optional
+from sqlalchemy import (
+    Column, Integer, String, Text, DateTime, Boolean, Float,
+    ForeignKey, JSON, Enum, Index, UniqueConstraint,Enum as SQLAlchemyEnum
+)
+from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import relationship
+from sqlalchemy.sql import func
+
+import enum
+
+Base = declarative_base()
+
+class ProjectStatus(enum.Enum):
+    ACTIVE = "active"
+    PAUSED = "paused"
+    COMPLETED = "completed"
+    ARCHIVED = "archived"
+    CREATED = "created"
+
+class AgentStatus(enum.Enum):
+    IDLE = "idle"
+    WORKING = "working"
+    ERROR = "error"
+    OFFLINE = "offline"
+
+class TaskStatus(enum.Enum):
+    PENDING = "pending"
+    IN_PROGRESS = "in_progress"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+class TaskPriority(enum.Enum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    CRITICAL = "critical"
+
+# ... (imports en haut du fichier) ...
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import Float # Assurez-vous d'importer Float
+# ...
+
+class Project(Base):
+    """Project model with all required fields."""
+    __tablename__ = "projects"
+
+    # --- Colonnes de la table ---
+    id: Mapped[str] = mapped_column(String, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    project_type: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    status: Mapped[ProjectStatus] = mapped_column(SQLAlchemyEnum(ProjectStatus), default=ProjectStatus.CREATED, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), onupdate=func.now())
+    tech_stack: Mapped[List[str]] = mapped_column(JSON, default=list)
+    requirements: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict)
+    user_inputs: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict)
+    current_phase: Mapped[Optional[str]] = mapped_column(String(100), default="initialization")
+    completion_percentage: Mapped[float] = mapped_column(Float, default=0.0)
+    agents_involved: Mapped[List[str]] = mapped_column(JSON, default=list)
+    file_structure: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict)
+    dependencies: Mapped[List[str]] = mapped_column(JSON, default=list)
+
+    # --- Relations avec les autres tables ---
+    agents: Mapped[List["Agent"]] = relationship("Agent", back_populates="project", cascade="all, delete-orphan")
+    tasks: Mapped[List["Task"]] = relationship("Task", back_populates="project", cascade="all, delete-orphan")
+    contexts: Mapped[List["Context"]] = relationship("Context", back_populates="project", cascade="all, delete-orphan")
+    snapshots: Mapped[List["Snapshot"]] = relationship("Snapshot", back_populates="project", cascade="all, delete-orphan")
+
+    # --- Arguments de la table (comme les index) ---
+    __table_args__ = (
+        Index('idx_project_status_created', 'status', 'created_at'),
+    )
+
+    # Dans la classe Project du fichier persistence/models.py
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Convertit l'objet Project SQLAlchemy en un dictionnaire complet."""
+        return {
+            'id': self.id,
+            'name': self.name,
+            'description': self.description,
+            'project_type': self.project_type,
+            'status': self.status.value if self.status else None,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'tech_stack': self.tech_stack,
+            'requirements': self.requirements,
+            'user_inputs': self.user_inputs,
+            'current_phase': self.current_phase,
+            'completion_percentage': self.completion_percentage,
+            'agents_involved': self.agents_involved,
+            'file_structure': self.file_structure,
+            'dependencies': self.dependencies
+        }
+
+class Agent(Base):
+    __tablename__ = "agents"
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(255), nullable=False, index=True)
+    agent_type = Column(String(100), nullable=False, index=True)  # Correction ici
+    description = Column(Text)
+    status = Column(Enum(AgentStatus), default=AgentStatus.IDLE, index=True)
+    config = Column(JSON, default=dict)
+    capabilities = Column(JSON, default=list)
+    tools = Column(JSON, default=list)
+    tasks_completed = Column(Integer, default=0)
+    success_rate = Column(Float, default=0.0)
+    average_response_time = Column(Float, default=0.0)
+    created_at = Column(DateTime, default=func.now())
+    updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
+    last_active = Column(DateTime)
+    project_id = Column(String, ForeignKey("projects.id"), nullable=False, index=True)
+    project = relationship("Project", back_populates="agents")
+    tasks = relationship("Task", back_populates="agent")
+    memories = relationship("Memory", back_populates="agent", cascade="all, delete-orphan")
+    interactions = relationship("AgentInteraction", foreign_keys="AgentInteraction.agent_id", back_populates="agent")
+    performance_records = relationship("Performance", back_populates="agent", cascade="all, delete-orphan")
+    __table_args__ = (
+        Index('idx_agent_project_type', 'project_id', 'agent_type'),
+        Index('idx_agent_status_active', 'status', 'last_active'),
+    )
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            'id': self.id,
+            'name': self.name,
+            'agent_type': self.agent_type,
+            'description': self.description,
+            'status': self.status.value if self.status else None,
+            'config': self.config,
+            'capabilities': self.capabilities,
+            'tools': self.tools,
+            'tasks_completed': self.tasks_completed,
+            'success_rate': self.success_rate,
+            'average_response_time': self.average_response_time,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'last_active': self.last_active.isoformat() if self.last_active else None,
+            'project_id': self.project_id
+        }
+
+# ... Les autres classes restent inchangées, sauf si tu utilises "type" au lieu de "agent_type" ailleurs ...
+
+
+class Task(Base):
+    """Task model."""
+    __tablename__ = "tasks"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String(255), nullable=False, index=True)
+    description = Column(Text)
+    status = Column(Enum(TaskStatus), default=TaskStatus.PENDING, index=True)
+    priority = Column(Enum(TaskPriority), default=TaskPriority.MEDIUM, index=True)
+    
+    # Task details
+    task_type = Column(String(100), index=True)
+    input_data = Column(JSON, default=dict)
+    output_data = Column(JSON, default=dict)
+    error_message = Column(Text)
+    
+    # Progress tracking
+    progress = Column(Float, default=0.0)  # 0.0 to 1.0
+    estimated_duration = Column(Integer)  # in seconds
+    actual_duration = Column(Integer)  # in seconds
+    
+    # Timestamps
+    created_at = Column(DateTime, default=func.now())
+    updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
+    started_at = Column(DateTime)
+    completed_at = Column(DateTime)
+    
+    # Foreign keys
+    project_id = Column(String, ForeignKey("projects.id"), nullable=False, index=True)
+    agent_id = Column(Integer, ForeignKey("agents.id"), index=True)
+    parent_task_id = Column(Integer, ForeignKey("tasks.id"), index=True)
+    
+    # Relationships
+    project = relationship("Project", back_populates="tasks")
+    agent = relationship("Agent", back_populates="tasks")
+
+    # Lier les relations parent/enfant
+    parent_task = relationship("Task", remote_side=[id], back_populates="subtasks")
+    subtasks = relationship("Task", back_populates="parent_task", cascade="all, delete-orphan")
+    # Indexes
+    __table_args__ = (
+        Index('idx_task_project_status', 'project_id', 'status'),
+        Index('idx_task_agent_status', 'agent_id', 'status'),
+        Index('idx_task_priority_created', 'priority', 'created_at'),
+    )
+    
+    def to_dict(self) -> Dict[str, Any]:
+        """Convertit l'objet Project en dictionnaire."""
+        return {
+            'id': self.id,
+            'name': self.name,
+            'description': self.description,
+            'project_type': self.project_type,
+            'status': self.status.value if hasattr(self.status, 'value') else self.status,
+            'created_at': self.created_at.isoformat() if isinstance(self.created_at, datetime) else self.created_at,
+            'updated_at': self.updated_at.isoformat() if isinstance(self.updated_at, datetime) else self.updated_at,
+            'tech_stack': self.tech_stack,
+            'requirements': self.requirements,
+            'user_inputs': self.user_inputs,
+            'current_phase': self.current_phase,
+            'completion_percentage': self.completion_percentage,
+            'agents_involved': self.agents_involved,
+            'file_structure': self.file_structure,
+            'dependencies': self.dependencies,
+            'metadata': getattr(self, 'metadata', {}),
+            'settings': getattr(self, 'settings', {})
+        }
+
+class Context(Base):
+    """Context model for storing project and file context."""
+    __tablename__ = "contexts"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    context_type = Column(String(50), nullable=False, index=True)  # 'project', 'file', 'global'
+    name = Column(String(255), nullable=False, index=True)
+    
+    # Context data
+    data = Column(JSON, default=dict)
+    projet_metadata = Column(JSON, default=dict)
+    
+    # File-specific fields
+    file_path = Column(String(500), index=True)
+    file_hash = Column(String(64))  # SHA-256 hash
+    file_size = Column(Integer)
+    
+    # Timestamps
+    created_at = Column(DateTime, default=func.now())
+    updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
+    
+    # Foreign keys
+    project_id = Column(String, ForeignKey("projects.id"), nullable=False, index=True)
+    
+    # Relationships
+    project = relationship("Project", back_populates="contexts")
+    
+    # Indexes
+    __table_args__ = (
+        Index('idx_context_project_type', 'project_id', 'context_type'),
+        Index('idx_context_file_path', 'file_path'),
+        UniqueConstraint('project_id', 'context_type', 'name', name='uq_context_project_type_name'),
+    )
+    
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary."""
+        return {
+            'id': self.id,
+            'context_type': self.context_type,
+            'name': self.name,
+            'data': self.data,
+            'projet_metadata': self.projet_metadata,
+            'file_path': self.file_path,
+            'file_hash': self.file_hash,
+            'file_size': self.file_size,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'project_id': self.project_id
+        }
+
+
+class Memory(Base):
+    """Memory model for agent memory system."""
+    __tablename__ = "memories"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    memory_type = Column(String(50), nullable=False, index=True)  # 'short_term', 'long_term', 'episodic'
+    content = Column(Text, nullable=False)
+    
+    # Memory metadata
+    importance = Column(Float, default=0.5)  # 0.0 to 1.0
+    access_count = Column(Integer, default=0)
+    last_accessed = Column(DateTime)
+    
+    # Context and associations
+    context_data = Column(JSON, default=dict)
+    tags = Column(JSON, default=list)
+    
+    # Timestamps
+    created_at = Column(DateTime, default=func.now())
+    updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
+    
+    # Foreign keys
+    agent_id = Column(Integer, ForeignKey("agents.id"), nullable=False, index=True)
+    
+    # Relationships
+    agent = relationship("Agent", back_populates="memories")
+    
+    # Indexes
+    __table_args__ = (
+        Index('idx_memory_agent_type', 'agent_id', 'memory_type'),
+        Index('idx_memory_importance', 'importance'),
+        Index('idx_memory_accessed', 'last_accessed'),
+    )
+    
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary."""
+        return {
+            'id': self.id,
+            'memory_type': self.memory_type,
+            'content': self.content,
+            'importance': self.importance,
+            'access_count': self.access_count,
+            'last_accessed': self.last_accessed.isoformat() if self.last_accessed else None,
+            'context_data': self.context_data,
+            'tags': self.tags,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'agent_id': self.agent_id
+        }
+
+
+class Snapshot(Base):
+    """Snapshot model for project state snapshots."""
+    __tablename__ = "snapshots"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(255), nullable=False, index=True)
+    description = Column(Text)
+    
+    # Snapshot data
+    snapshot_data = Column(JSON, nullable=False)
+    file_checksums = Column(JSON, default=dict)
+    
+    # Metadata
+    size_bytes = Column(Integer)
+    file_count = Column(Integer)
+    
+    # Timestamps
+    created_at = Column(DateTime, default=func.now())
+    
+    # Foreign keys
+    project_id = Column(String, ForeignKey("projects.id"), nullable=False, index=True)
+    
+    # Relationships
+    project = relationship("Project", back_populates="snapshots")
+    
+    # Indexes
+    __table_args__ = (
+        Index('idx_snapshot_project_created', 'project_id', 'created_at'),
+    )
+    
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary."""
+        return {
+            'id': self.id,
+            'name': self.name,
+            'description': self.description,
+            'snapshot_data': self.snapshot_data,
+            'file_checksums': self.file_checksums,
+            'size_bytes': self.size_bytes,
+            'file_count': self.file_count,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'project_id': self.project_id
+        }
+
+
+class Performance(Base):
+    """Performance tracking model."""
+    __tablename__ = "performance"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    metric_name = Column(String(100), nullable=False, index=True)
+    metric_value = Column(Float, nullable=False)
+    
+    # Performance context
+    context = Column(JSON, default=dict)
+    tags = Column(JSON, default=list)
+    
+    # Timestamps
+    recorded_at = Column(DateTime, default=func.now(), index=True)
+    
+    # Foreign keys
+    agent_id = Column(Integer, ForeignKey("agents.id"), index=True)
+    
+    # Relationships
+    agent = relationship("Agent", back_populates="performance_records")
+    
+    # Indexes
+    __table_args__ = (
+        Index('idx_performance_agent_metric', 'agent_id', 'metric_name'),
+        Index('idx_performance_metric_time', 'metric_name', 'recorded_at'),
+    )
+    
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary."""
+        return {
+            'id': self.id,
+            'metric_name': self.metric_name,
+            'metric_value': self.metric_value,
+            'context': self.context,
+            'tags': self.tags,
+            'recorded_at': self.recorded_at.isoformat() if self.recorded_at else None,
+            'agent_id': self.agent_id
+        }
+
+
+class AgentInteraction(Base):
+    """Agent interaction tracking model."""
+    __tablename__ = "agent_interactions"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    interaction_type = Column(String(50), nullable=False, index=True)  # 'request', 'response', 'collaboration'
+    
+    # Interaction data
+    input_data = Column(JSON, default=dict)
+    output_data = Column(JSON, default=dict)
+    projet_metadata = Column(JSON, default=dict)
+    
+    # Performance metrics
+    duration_ms = Column(Integer)
+    success = Column(Boolean, default=True, index=True)
+    error_message = Column(Text)
+    
+    # Timestamps
+    started_at = Column(DateTime, default=func.now())
+    completed_at = Column(DateTime)
+    
+    # Foreign keys
+    agent_id = Column(Integer, ForeignKey("agents.id"), nullable=False, index=True)
+    target_agent_id = Column(Integer, ForeignKey("agents.id"), index=True)
+    
+    # Relationships
+    agent = relationship("Agent", foreign_keys=[agent_id], back_populates="interactions")
+    target_agent = relationship("Agent", foreign_keys=[target_agent_id])
+    
+    # Indexes
+    __table_args__ = (
+        Index('idx_interaction_agent_type', 'agent_id', 'interaction_type'),
+        Index('idx_interaction_success_time', 'success', 'started_at'),
+    )
+    
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary."""
+        return {
+            'id': self.id,
+            'interaction_type': self.interaction_type,
+            'input_data': self.input_data,
+            'output_data': self.output_data,
+            'projet_metadata': self.projet_metadata,
+            'duration_ms': self.duration_ms,
+            'success': self.success,
+            'error_message': self.error_message,
+            'started_at': self.started_at.isoformat() if self.started_at else None,
+            'completed_at': self.completed_at.isoformat() if self.completed_at else None,
+            'agent_id': self.agent_id,
+            'target_agent_id': self.target_agent_id
+        }
+
+```
+
+---
+## 📄 Fichier : core/project_manager.py
+
+```python
+import uuid
+from datetime import datetime
+from typing import Dict, List, Any, Optional, TYPE_CHECKING
+from pathlib import Path
+from dataclasses import asdict
+
+from persistence.database import DatabaseManager
+from persistence.models import Project, ProjectStatus
+from context.project_context import ProjectContextManager
+from context.snapshot_manager import SnapshotManager
+from monitoring.performance_monitor import PerformanceMonitor
+
+# --- DÉBUT DE LA CORRECTION : Garde d'importation pour casser la boucle ---
+# Ces imports ne seront effectués que par les outils d'analyse de type,
+# et non par l'interpréteur Python, ce qui résout l'erreur.
+if TYPE_CHECKING:
+    from agents.factory import AgentFactory
+    from agents.registry import AgentRegistry
+    from agents.base_agent import BaseAgent
+
+    
+class ProjectManager:
+    """Gestionnaire principal des projets"""
+    
+    # CORRECTION : Le constructeur reçoit toutes ses dépendances.
+    # C'est une meilleure pratique (Injection de Dépendances).
+    def __init__(self, 
+                 db_manager: DatabaseManager,
+                 agent_factory: 'AgentFactory',
+                 agent_registry: 'AgentRegistry',
+                 project_context: ProjectContextManager,
+                 snapshot_manager: SnapshotManager,
+                 performance_monitor: PerformanceMonitor,
+                 config: Optional[Dict[str, Any]] = None):
+    # --- FIN DE LA CORRECTION ---
+        self.config = config or {}
+        self.db_manager = db_manager
+        self.agent_factory = agent_factory
+        self.agent_registry = agent_registry
+        self.project_context = project_context
+        self.snapshot_manager = snapshot_manager
+        self.performance_monitor = performance_monitor
+        
+        self.active_projects: Dict[str, Project] = {}
+
+    
+
+  
+    def create_project(self, name: str, description: str, project_type: str,
+                      tech_stack: List[str], requirements: Optional[Dict[str, Any]] = None,
+                      user_inputs: Optional[Dict[str, Any]] = None) -> str:
+        """Crée un nouveau projet avec gestion complète du contexte"""
+        
+        project_id = str(uuid.uuid4())
+        
+        project_obj = Project(
+            id=project_id, 
+            name=name, 
+            description=description, 
+            project_type=project_type,
+            status=ProjectStatus.CREATED, 
+            created_at=datetime.now(), 
+            updated_at=datetime.now(),
+            tech_stack=tech_stack, 
+            requirements=requirements or {}, 
+            user_inputs=user_inputs or {},
+            current_phase="initialization", 
+            completion_percentage=0.0,
+            agents_involved=[], 
+            file_structure={}, 
+            dependencies=[]
+        )
+        
+        # Convertir l'objet en dictionnaire AVANT de sauvegarder
+        project_dict = project_obj.to_dict()
+        self.db_manager.save_project(project_dict)
+        
+        # CORRECTION : Le ProjectManager gère l'initialisation du contexte
+        context_data = {
+            "name": name,
+            "description": description,
+            "project_type": project_type,
+            "tech_stack": tech_stack,
+            "requirements": requirements or {},
+            "user_inputs": user_inputs or {},
+            "current_phase": "initialization",
+            "completion_percentage": 0.0,
+            "created_at": datetime.now().isoformat(),
+            "files": {},
+            "dependencies": {},
+            "architectural_decisions": [],
+            "technical_debt": [],
+            "activity_log": [{
+                "timestamp": datetime.now().isoformat(),
+                "action": "project_created",
+                "details": f"Project '{name}' initialized"
+            }]
+        }
+        self.project_context.initialize_project(project_id, context_data)
+        
+        # Créer les agents initiaux
+        initial_agents = self._determine_initial_agents(project_type, tech_stack)
+        created_agents: List['BaseAgent'] = []
+        for agent_type in initial_agents:
+            agent = self.agent_factory.create_agent(
+                agent_type=agent_type, 
+                project_id=project_id
+            )
+            self.agent_registry.register_agent(agent)
+            created_agents.append(agent)
+        
+        # Mettre à jour la liste des agents impliqués
+        project_obj.agents_involved = [agent.agent_id for agent in created_agents]
+        updated_project_dict = project_obj.to_dict()
+        self.db_manager.save_project(updated_project_dict)
+
+        # Créer le répertoire du projet
+        project_path = f"./projects/{name}"
+        Path(project_path).mkdir(parents=True, exist_ok=True)
+        self.snapshot_manager.create_snapshot(
+            project_path=project_path, 
+            project_id=project_id, 
+            description="Initial Snapshot"
+        )
+        
+        # Stocker le projet actif comme dictionnaire
+        self.active_projects[project_id] = updated_project_dict
+        
+        print(f"✅ Projet '{name}' créé avec l'ID: {project_id}")
+        return project_id
+    
+    def delete_project(self, project_id: str) -> bool:
+        """Supprime un projet."""
+        try:
+            # Supprimer de la base de données
+            query = "DELETE FROM projects WHERE id = ?"
+            self.db_manager.execute_update(query, (project_id,))
+            
+            # Supprimer du cache local
+            if project_id in self.active_projects:
+                del self.active_projects[project_id]
+            
+            # Nettoyer le contexte
+            self.project_context.clear_context(project_id)
+            
+            return True
+        except Exception as e:
+            print(f"Erreur lors de la suppression du projet: {e}")
+            return False
+
+
+
+    def pause_project(self, project_id: str) -> bool:
+        """Met en pause un projet"""
+        project_dict = self.get_project(project_id)
+        if not project_dict:
+            return False
+        
+        project_dict['status'] = ProjectStatus.PAUSED.value
+        project_dict['updated_at'] = datetime.now().isoformat()
+        self.db_manager.save_project(project_dict)
+        
+        self.project_context.clear_context(project_id)
+        if project_id in self.active_projects:
+            del self.active_projects[project_id]
+        
+        print(f"⏸️ Projet '{project_dict['name']}' mis en pause")
+        return True
+    
+    def resume_project(self, project_id: str) -> bool:
+        """Reprend un projet en pause"""
+        project_dict = self.load_project(project_id)
+        if not project_dict:
+            return False
+        
+        project_dict['status'] = ProjectStatus.ACTIVE.value
+        project_dict['updated_at'] = datetime.now().isoformat()
+        self.db_manager.save_project(project_dict)
+        
+        print(f"▶️ Projet '{project_dict['name']}' repris")
+        return True
+    
+    def execute_task(self, project_id: str, task_description: str) -> Dict[str, Any]:
+        """Exécute une tâche sur un projet"""
+        project_dict = self.get_project(project_id)
+        if not project_dict:
+            return {"error": "Projet non trouvé"}
+        
+        task_id = str(uuid.uuid4())
+        operation_id = self.performance_monitor.start_operation(f"task_{task_id}")
+        
+        try:
+            project_type_str = project_dict.get('project_type', 'general')
+            required_agents = self._determine_required_agents(task_description, project_type_str)
+            
+            for agent_type in required_agents:
+                if not self.agent_registry.get_agents_by_type(project_id, agent_type):
+                    agent = self.agent_factory.create_agent(agent_type=agent_type, project_id=project_id)
+                    self.agent_registry.register_agent(agent)
+                    if agent.agent_id not in project_dict.get('agents_involved', []):
+                        project_dict.setdefault('agents_involved', []).append(agent.agent_id)
+            
+            result = self._execute_task_with_agents(project_id, task_description, required_agents)
+            
+            project_dict['updated_at'] = datetime.now().isoformat()
+            if result.get('completion_delta'):
+                current_completion = project_dict.get('completion_percentage', 0)
+                project_dict['completion_percentage'] = min(100.0, current_completion + result['completion_delta'])
+            
+            self.db_manager.save_project(project_dict)
+            
+            self.performance_monitor.end_operation(operation_id, success=True)
+            return result
+        except Exception as e:
+            self.performance_monitor.end_operation(operation_id, success=False, error_message=str(e))
+            return {"error": str(e)}
+        
+
+    def load_project(self, project_id: str) -> Optional[Dict[str, Any]]:
+        """Charge un projet existant depuis la base de données."""
+        if project_id in self.active_projects:
+            return self.active_projects[project_id]
+        
+        # Charger depuis la base de données
+        project_dict = self.db_manager.get_project(project_id)
+        if not project_dict:
+            return None
+        
+        # Charger le contexte
+        self.project_context.load_context(project_id)
+        
+        # Vérifier les snapshots
+        latest_snapshot = self.snapshot_manager.get_latest_snapshot(project_id)
+        if latest_snapshot:
+            print(f"Snapshot {latest_snapshot['id']} trouvé.")
+        
+        self.active_projects[project_id] = project_dict
+        print(f"📂 Projet '{project_dict['name']}' chargé")
+        return project_dict
+
+    def get_project(self, project_id: str) -> Optional[Dict[str, Any]]:
+        """Récupère un projet par son ID."""
+        if project_id in self.active_projects:
+            return self.active_projects[project_id]
+        return self.db_manager.get_project(project_id)
+
+    def list_projects(self) -> List[Dict[str, Any]]:
+        """Liste tous les projets."""
+        return self.db_manager.list_projects()
+    
+    
+    
+    def _determine_initial_agents(self, project_type: str, tech_stack: List[str]) -> List[str]:
+        """Détermine les agents initiaux nécessaires"""
+        agents = {"coordinator"}
+        if project_type in ["web_application", "mobile_app", "api_service"]:
+            agents.update(["architect", "developer", "tester"])
+        elif project_type == "data_pipeline":
+            agents.update(["architect", "analyzer"])
+        
+        if any(tech.lower() in ["react", "vue", "angular"] for tech in tech_stack):
+            agents.add("developer")
+        
+        return list(agents)
+    
+    def _determine_required_agents(self, task_description: str, project_type: str) -> List[str]:
+        """Détermine les agents nécessaires pour une tâche"""
+        task_lower = task_description.lower()
+        agents = set()
+        if any(word in task_lower for word in ["api", "endpoint", "backend", "database"]):
+            agents.update(["architect", "developer"])
+        elif any(word in task_lower for word in ["ui", "interface", "frontend"]):
+            agents.update(["developer"])
+        elif any(word in task_lower for word in ["test", "validation", "qa"]):
+            agents.add("tester")
+        elif any(word in task_lower for word in ["review", "analyze", "check"]):
+            agents.add("reviewer")
+        else:
+            agents.update(["coordinator", "developer"])
+        return list(agents)
+    
+    def _execute_task_with_agents(self, project_id: str, task_description: str, agent_types: List[str]) -> Dict[str, Any]:
+        """Exécute une tâche avec les agents spécifiés"""
+        agents: List[BaseAgent] = []
+        for agent_type in agent_types:
+            available_agents = self.agent_registry.get_agents_by_type(project_id, agent_type)
+            if available_agents:
+                agents.append(available_agents[0])
+        
+        if not agents: return {"error": "Aucun agent disponible"}
+        
+        results = []
+        for agent in agents:
+            try:
+                context = self.project_context.get_context_for_agent(project_id, agent.agent_type)
+                result = agent.execute_task(task_description, context)
+                results.append({"agent": agent.name, "result": result})
+            except Exception as e:
+                results.append({"agent": agent.name, "error": str(e)})
+        
+        return {"task": task_description, "agents_results": results, "completion_delta": 5.0, "status": "completed"}
+
+    def _summarize_context(self, context: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        """Résume le contexte pour l'affichage"""
+        if not context: return {}
+        return {
+            "files_count": len(context.get("files", {})),
+            "dependencies_count": len(context.get("dependencies", {})),
+            "last_update": context.get("last_update", "Unknown"),
+            "current_phase": context.get("current_phase", "Unknown")
+        }
+    
+    
+    
+    
+```
+

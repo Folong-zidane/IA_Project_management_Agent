@@ -1,0 +1,281 @@
+<<<<<<< HEAD
+version: '3.8'
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    ports:
+      - "5000:5000"
+    volumes:
+      - chroma_data:/app/chroma_db
+      - ./projects:/app/projects 
+    env_file:
+      - .env
+    # Le backend dépend maintenant du service d'embedding
+    depends_on:
+      - embedding-service
+    restart: unless-stopped
+    command: gunicorn --bind 0.0.0.0:5000 --workers 2 "backend.main:app"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    restart: unless-stopped
+    command: npm start
+
+  embedding-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.embedding
+    # Pas besoin d'exposer de port à l'hôte, la communication est interne à Docker
+    restart: unless-stopped
+    # Vous pouvez limiter les ressources si nécessaire
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+          cpus: '1.5'
+
+volumes:
+  chroma_data:
+    driver: local
+=======
+#version: '3.8'
+
+services:
+  # Main application
+  multiagent-system:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mas-app
+    ports:
+      - "8080:8080"
+      - "5000:5000"
+    environment:
+      - DATABASE_URL=postgresql://mas_user:mas_password@postgres:5432/multiagent_db
+      - REDIS_URL=redis://:redis_password@redis:6379/0
+      - CELERY_BROKER_URL=redis://:redis_password@redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://:redis_password@redis:6379/2
+      - ENVIRONMENT=production
+      - LOG_LEVEL=INFO
+      - PROMETHEUS_MULTIPROC_DIR=/tmp/prometheus_multiproc_dir
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - prometheus_data:/tmp/prometheus_multiproc_dir
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+    networks:
+      - mas-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Celery worker
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    container_name: mas-worker
+    environment:
+      - DATABASE_URL=postgresql://mas_user:mas_password@postgres:5432/multiagent_db
+      - REDIS_URL=redis://:redis_password@redis:6379/0
+      - CELERY_BROKER_URL=redis://:redis_password@redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://:redis_password@redis:6379/2
+      - ENVIRONMENT=production
+      - LOG_LEVEL=INFO
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+    networks:
+      - mas-network
+    deploy:
+      replicas: 2
+
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: mas-postgres
+    environment:
+      - POSTGRES_DB=multiagent_db
+      - POSTGRES_USER=mas_user
+      - POSTGRES_PASSWORD=mas_password
+      - POSTGRES_INITDB_ARGS=--encoding=UTF-8 --lc-collate=C --lc-ctype=C
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
+    ports:
+      - "5433:5432"  # Corrigé: 5433 (host) vers 5432 (conteneur)
+    restart: unless-stopped
+    networks:
+      - mas-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mas_user -d multiagent_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: mas-redis
+    command: redis-server --appendonly yes --requirepass redis_password
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6378:6379"  # Corrigé: 6378 (host) vers 6379 (conteneur)
+    restart: unless-stopped
+    networks:
+      - mas-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "redis_password", "--raw", "incr", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # Nginx Reverse Proxy
+  nginx:
+    image: nginx:alpine
+    container_name: mas-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf
+      - ./nginx/ssl:/etc/nginx/ssl
+      - ./static:/var/www/static
+    depends_on:
+      - multiagent-system
+    restart: unless-stopped
+    networks:
+      - mas-network
+
+  # Prometheus Monitoring
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: mas-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--storage.tsdb.retention.time=200h'
+      - '--web.enable-lifecycle'
+    restart: unless-stopped
+    networks:
+      - mas-network
+
+  # Grafana Dashboard
+  grafana:
+    image: grafana/grafana:latest
+    container_name: mas-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+    networks:
+      - mas-network
+
+  # Elasticsearch for logging
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.11.0
+    container_name: mas-elasticsearch
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    ports:
+      - "9200:9200"
+    restart: unless-stopped
+    networks:
+      - mas-network
+
+  # Kibana for log visualization
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.11.0
+    container_name: mas-kibana
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+    ports:
+      - "5601:5601"
+    depends_on:
+      - elasticsearch
+    restart: unless-stopped
+    networks:
+      - mas-network
+
+  # Flower for Celery monitoring
+  flower:
+    image: mher/flower:latest
+    container_name: mas-flower
+    environment:
+      - CELERY_BROKER_URL=redis://:redis_password@redis:6379/1
+    ports:
+      - "5555:5555"
+    depends_on:
+      - redis
+    restart: unless-stopped
+    networks:
+      - mas-network
+
+  # MinIO for object storage
+  minio:
+    image: minio/minio:latest
+    container_name: mas-minio
+    environment:
+      - MINIO_ROOT_USER=minioadmin
+      - MINIO_ROOT_PASSWORD=minioadmin123
+    volumes:
+      - minio_data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    command: server /data --console-address ":9001"
+    restart: unless-stopped
+    networks:
+      - mas-network
+
+volumes:
+  postgres_data:
+  redis_data:
+  prometheus_data:
+  grafana_data:
+  elasticsearch_data:
+  minio_data:
+
+networks:
+  mas-network:
+    driver: bridge
+>>>>>>> db3ff469 (first commit)

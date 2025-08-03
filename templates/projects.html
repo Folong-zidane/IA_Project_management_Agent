@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+
+{% block title %}Projets - Multi-Agent System{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <h1><i class="fas fa-project-diagram"></i> Projets</h1>
+            <button class="btn btn-primary" onclick="showCreateProjectModal()">
+                <i class="fas fa-plus"></i> Nouveau Projet
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Projects Table -->
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <div class="d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0">Liste des Projets ({{ total_count }})</h5>
+                    <div class="btn-group" role="group">
+                        <button type="button" class="btn btn-sm btn-outline-secondary active" data-filter="all">
+                            Tous
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-success" data-filter="active">
+                            Actifs
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-warning" data-filter="paused">
+                            En pause
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-danger" data-filter="completed">
+                            Terminés
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-hover" id="projectsTable">
+                        <thead>
+                            <tr>
+                                <th>Nom</th>
+                                <th>Type</th>
+                                <th>Status</th>
+                                <th>Fichiers</th>
+                                <th>Dépendances</th>
+                                <th>Créé le</th>
+                                <th>Mis à jour</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for project in projects %}
+                            <tr data-project-id="{{ project.id }}" data-status="{{ project.status }}">
+                                <td>
+                                    <strong>{{ project.name }}</strong>
+                                    {% if project.description %}
+                                    <br><small class="text-muted">{{ project.description }}</small>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <span class="badge bg-secondary">{{ project.type }}</span>
+                                </td>
+                                <td>
+                                    <span class="badge bg-{{ 'success' if project.status == 'active' else 'warning' if project.status == 'paused' else 'secondary' }}">
+                                        {{ project.status }}
+                                    </span>
+                                </td>
+                                <td>{{ project.files_count }}</td>
+                                <td>{{ project.dependencies_count }}</td>
+                                <td>{{ project.created_at }}</td>
+                                <td>{{ project.updated_at }}</td>
+                                <td>
+                                    <div class="btn-group" role="group">
+                                        <button class="btn btn-sm btn-info" onclick="viewProject('{{ project.id }}')" title="Voir">
+                                            <i class="fas fa-eye"></i>
+                                        </button>
+                                        <button class="btn btn-sm btn-warning" onclick="editProject('{{ project.id }}')" title="Modifier">
+                                            <i class="fas fa-edit"></i>
+                                        </button>
+                                        <button class="btn btn-sm btn-danger" onclick="deleteProject('{{ project.id }}')" title="Supprimer">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Project Details Modal -->
+<div class="modal fade" id="projectDetailsModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Détails du Projet</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="projectDetailsContent">
+                <!-- Content loaded dynamically -->
+            </div>
+        </div>
+    </div>
+    </div>
+</div>
+
+<!-- Create/Edit Project Modal -->
+{% include 'modals/create_project.html' %}
+
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/projects.js') }}"></script>
+{% endblock %}

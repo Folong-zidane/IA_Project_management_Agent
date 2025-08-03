@@ -1,0 +1,87 @@
+<div class="modal fade" id="createProjectModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <form id="createProjectForm">
+                <div class="modal-header">
+                    <h5 class="modal-title">Créer un Nouveau Projet</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label for="projectName" class="form-label">Nom du Projet</label>
+                        <input type="text" class="form-control" id="projectName" required>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="projectDescription" class="form-label">Description</label>
+                        <textarea class="form-control" id="projectDescription" rows="3"></textarea>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="projectType" class="form-label">Type de Projet</label>
+                        <select class="form-select" id="projectType" required>
+                            <option value="">Sélectionner un type</option>
+                            <option value="web_application">Application Web</option>
+                            <option value="mobile_app">Application Mobile</option>
+                            <option value="api_service">Service API</option>
+                            <option value="data_pipeline">Pipeline de Données</option>
+                            <option value="ml_model">Modèle ML</option>
+                            <option value="other">Autre</option>
+                        </select>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="techStack" class="form-label">Stack Technologique</label>
+                        <select class="form-select" id="techStack" multiple>
+                            <option value="python">Python</option>
+                            <option value="javascript">JavaScript</option>
+                            <option value="typescript">TypeScript</option>
+                            <option value="react">React</option>
+                            <option value="vue">Vue.js</option>
+                            <option value="angular">Angular</option>
+                            <option value="nodejs">Node.js</option>
+                            <option value="django">Django</option>
+                            <option value="flask">Flask</option>
+                            <option value="fastapi">FastAPI</option>
+                            <option value="postgresql">PostgreSQL</option>
+                            <option value="mongodb">MongoDB</option>
+                            <option value="redis">Redis</option>
+                            <option value="docker">Docker</option>
+                            <option value="kubernetes">Kubernetes</option>
+                        </select>
+                        <small class="form-text text-muted">Maintenez Ctrl pour sélectionner plusieurs options</small>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label class="form-label">Configuration Initiale</label>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="initGit" checked>
+                            <label class="form-check-label" for="initGit">
+                                Initialiser un dépôt Git
+                            </label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="createStructure" checked>
+                            <label class="form-check-label" for="createStructure">
+                                Créer la structure de base
+                            </label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="setupAgents" checked>
+                            <label class="form-check-label" for="setupAgents">
+                                Configurer les agents automatiquement
+                            </label>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Annuler</button>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="fas fa-plus"></i>
+                                                <i class="fas fa-plus"></i> Créer le Projet
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>

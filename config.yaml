@@ -1,0 +1,93 @@
+# ===================================================================
+# ==         CONFIGURATION PRINCIPALE DU SYSTÈME MULTI-AGENTS         ==
+# ===================================================================
+# Ce fichier centralise tous les paramètres de l'application.
+# Il est lu par config/settings.py au démarrage.
+
+app_name: "Système Multi-Agents Avancé"
+version: "1.0.0"
+debug: false
+environment: "development" # "production" ou "development"
+
+# --- Configuration de la Base de Données ---
+database:
+  type: "sqlite" # Choix: sqlite, postgresql, mysql
+  sqlite_path: "data/multiagent.db" # Chemin relatif vers le fichier SQLite
+
+  # --- Exemple pour PostgreSQL (commenté) ---
+  # type: "postgresql"
+  # host: "localhost"
+  # port: 5432
+  # database: "multiagent_db"
+  # username: "user"
+  # password: "<VOTRE_MOT_DE_PASSE_BDD>"
+
+# --- Configuration des APIs externes (LLMs) ---
+# IMPORTANT: Ne stockez pas de clés sensibles directement ici en production.
+# Utilisez des variables d'environnement (ex: MAS_API_OPENAI_API_KEY)
+api:
+  openai_api_key: "<VOTRE_CLÉ_API_OPENAI_ICI>"
+  anthropic_api_key: "<VOTRE_CLÉ_API_ANTHROPIC_ICI>"
+  google_api_key: "<VOTRE_CLÉ_API_GOOGLE_ICI>"
+  default_model: "gpt-4" # Modèle par défaut pour les agents
+  max_tokens: 4096      # Limite max de tokens pour les réponses
+  temperature: 0.7
+  timeout: 60           # en secondes
+
+# --- Configuration du Cache ---
+cache:
+  enabled: true
+  backend: "memory" # Choix: memory, redis, file
+  default_ttl: 3600 # en secondes (1 heure)
+  
+  # --- Exemple pour Redis (commenté) ---
+  # backend: "redis"
+  # redis_host: "localhost"
+  # redis_port: 6379
+
+# --- Configuration de la Journalisation (Logging) ---
+logging:
+  level: "INFO" # Choix: DEBUG, INFO, WARNING, ERROR, CRITICAL
+  file_path: "logs/system.log"
+  max_file_size: 10485760 # 10 MB
+  backup_count: 5
+  console_output: true
+
+# --- Configuration de la Sécurité ---
+# IMPORTANT: Changez ces valeurs pour votre environnement de production !
+security:
+  secret_key: "<GÉNÉREZ_UNE_CLÉ_SECRÈTE_FORTE_ICI>" # Pour la sécurité de l'app (ex: sessions Flask)
+  jwt_secret: "<GÉNÉREZ_UNE_CLÉ_JWT_SECRÈTE_FORTE_ICI>" # Pour les tokens JWT
+  jwt_expiration: 3600 # 1 heure
+  allowed_hosts: ["*"] # Limiter les hôtes en production
+  cors_origins: ["*"]  # Limiter les origines en production
+
+# --- Configuration du Monitoring ---
+monitoring:
+  enabled: true
+  metrics_interval: 60  # en secondes
+  health_check_interval: 120
+  performance_tracking: true
+  resource_monitoring: true
+
+# --- Configuration de l'Interface Web ---
+web:
+  enabled: true
+  host: "0.0.0.0" # Accessible depuis l'extérieur du conteneur/de la machine
+  port: 8000      # Le port exposé
+  debug: false
+  auto_reload: false
+
+# --- Configuration des Projets ---
+project:
+  default_project_dir: "projects" # Dossier où les données des projets seront stockées
+  auto_backup: true
+  backup_interval: 86400 # 24 heures
+  max_backups: 7
+
+# --- Configuration des Agents ---
+agent:
+  max_concurrent_agents: 10
+  default_timeout: 300 # 5 minutes
+  context_window_size: 8192
+  max_retries: 3

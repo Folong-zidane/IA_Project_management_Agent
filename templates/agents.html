@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+
+{% block title %}Agents - Multi-Agent System{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <h1><i class="fas fa-users"></i> Agents</h1>
+            <button class="btn btn-success" onclick="showCreateAgentModal()">
+                <i class="fas fa-user-plus"></i> Nouvel Agent
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Agent Statistics -->
+<div class="row mb-4">
+    <div class="col-md-4">
+        <div class="card text-center">
+            <div class="card-body">
+                <h3>{{ total_count }}</h3>
+                <p class="text-muted mb-0">Agents Totaux</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card text-center">
+            <div class="card-body">
+                <h3 class="text-success">{{ active_count }}</h3>
+                <p class="text-muted mb-0">Agents Actifs</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card text-center">
+            <div class="card-body">
+                <h3 class="text-info">{{ total_count - active_count }}</h3>
+                <p class="text-muted mb-0">Agents Inactifs</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Agents Grid -->
+<div class="row">
+    {% for agent in agents %}
+    <div class="col-md-6 col-lg-4 mb-4">
+        <div class="card h-100 agent-card" data-agent-id="{{ agent.id }}">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">{{ agent.id }}</h5>
+                <span class="badge bg-{{ 'success' if agent.status == 'active' else 'secondary' }}">
+                    {{ agent.status }}
+                </span>
+            </div>
+            <div class="card-body">
+                <h6 class="card-subtitle mb-2 text-muted">
+                    <i class="fas fa-tag"></i> {{ agent.type }}
+                </h6>
+                {% if agent.specialization %}
+                <p class="mb-2">
+                    <small class="text-muted">Spécialisation:</small> {{ agent.specialization }}
+                </p>
+                {% endif %}
+                <div class="mb-3">
+                    <small class="text-muted">Performance:</small>
+                    <div class="progress">
+                        <div class="progress-bar bg-success" style="width: {{ agent.success_rate }}">
+                            {{ agent.success_rate }}
+                        </div>
+                    </div>
+                </div>
+                <p class="mb-2">
+                    <small class="text-muted">Tâches complétées:</small> {{ agent.tasks_completed }}
+                </p>
+                <p class="mb-0">
+                    <small class="text-muted">Créé le:</small> {{ agent.created_at }}
+                </p>
+            </div>
+            <div class="card-footer">
+                <div class="btn-group w-100" role="group">
+                    <button class="btn btn-sm btn-info" onclick="viewAgent('{{ agent.id }}')" title="Détails">
+                        <i class="fas fa-info-circle"></i>
+                    </button>
+                    <button class="btn btn-sm btn-warning" onclick="configureAgent('{{ agent.id }}')" title="Configurer">
+                        <i class="fas fa-cog"></i>
+                    </button>
+                    <button class="btn btn-sm btn-danger" onclick="removeAgent('{{ agent.id }}')" title="Supprimer">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<!-- Agent Details Modal -->
+<div class="modal fade" id="agentDetailsModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Détails de l'Agent</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="agentDetailsContent">
+                <!-- Content loaded dynamically -->
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Create Agent Modal -->
+{% include 'modals/create_agent.html' %}
+
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/agents.js') }}"></script>
+{% endblock %}

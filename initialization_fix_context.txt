@@ -1,0 +1,2346 @@
+# CONTEXTE DE CODE CORRIGÉ POUR L'INITIALISATION - dim. 20 juil. 2025 18:43:53 WAT
+# Ce fichier contient les versions corrigées des modules critiques.
+
+---
+## 📄 Fichier : interface/cli.py
+
+```python
+"""
+Command Line Interface for the Multi-Agent System.
+Provides interactive CLI with commands for project management, agent operations, and system monitoring.
+"""
+
+import os
+import sys
+import json
+import asyncio
+from typing import Dict, List, Optional, Any
+from datetime import datetime
+import click
+from rich.console import Console
+from rich.table import Table
+from rich.panel import Panel
+from rich.progress import Progress, SpinnerColumn, TextColumn
+from rich.prompt import Prompt, Confirm
+from rich.syntax import Syntax
+from rich.tree import Tree
+
+from agents.prompt_manager import ModularPromptManager
+from context.project_context import ProjectContextManager
+from context.snapshot_manager import SnapshotManager
+from core.contextual_memory_manager import ContextualMemoryManager
+from core.project_manager import ProjectManager
+from core.context_manager import ContextManager
+from agents.registry import AgentRegistry
+from agents.factory import AgentFactory
+from persistence.database import DatabaseManager
+from monitoring.performance_monitor import PerformanceMonitor
+from core.memory_system import MemorySystem
+
+
+class CLI:
+    """Interactive Command Line Interface for the Multi-Agent System."""
+    
+    def __init__(self):
+        self.console = Console()
+        self.db_manager: Optional[DatabaseManager] = None
+        self.performance_monitor: Optional[PerformanceMonitor] = None
+        self.agent_registry: Optional[AgentRegistry] = None
+        self.agent_factory: Optional[AgentFactory] = None
+        self.context_manager: Optional[ContextManager] = None
+        self.project_context_manager: Optional[ProjectContextManager] = None
+        self.project_manager: Optional[ProjectManager] = None
+        self.current_project_id: Optional[str] = None
+    
+    def initialize(self):
+        """Initialize all system components in the correct order of dependency."""
+        try:
+            with self.console.status("[bold green]Initializing system components...") as status:
+                
+                status.update("Connecting to database...")
+                self.db_manager = DatabaseManager()
+                
+                status.update("Starting monitors...")
+                self.performance_monitor = PerformanceMonitor()
+                
+                status.update("Setting up core managers...")
+                self.project_context_manager = ProjectContextManager()
+                snapshot_manager = SnapshotManager(db_manager=self.db_manager)
+                memory_system = MemorySystem(db_manager=self.db_manager)
+                self.agent_registry = AgentRegistry(db_manager=self.db_manager)
+
+                # Ces managers dépendent d'autres composants
+                contextual_memory_manager = ContextualMemoryManager(
+                    db_manager=self.db_manager,
+                    memory_system=memory_system,
+                    agent_registry=self.agent_registry,
+                    project_context_manager=self.project_context_manager,
+                    file_context_manager=None, # À implémenter si nécessaire
+                    dependency_tracker=None,   # À implémenter si nécessaire
+                    snapshot_manager=snapshot_manager
+                )
+                prompt_manager = ModularPromptManager(memory_manager=contextual_memory_manager)
+                
+                # Configuration pour la factory d'agents
+                agent_config = {
+                    "llm_config": {
+                        "config_list": [{"model": "gpt-4", "api_key": os.environ.get("OPENAI_API_KEY")}],
+                        "temperature": 0.7,
+                    }
+                }
+
+                status.update("Initializing agent factory...")
+                # La factory a maintenant besoin des managers qu'elle passera aux agents
+                self.agent_factory = AgentFactory(
+                    db_manager=self.db_manager,
+                    memory_manager=contextual_memory_manager,
+                    prompt_manager=prompt_manager,
+                    config=agent_config
+                )
+
+                status.update("Initializing project manager...")
+                self.project_manager = ProjectManager(
+                    db_manager=self.db_manager,
+                    agent_factory=self.agent_factory,
+                    agent_registry=self.agent_registry,
+                    project_context=self.project_context_manager,
+                    snapshot_manager=snapshot_manager,
+                    performance_monitor=self.performance_monitor
+                )
+            
+            self.console.print("[green]✓[/green] Multi-Agent System initialized successfully")
+            return True
+        except Exception as e:
+            self.console.print(f"[red]✗[/red] Failed to initialize system: {str(e)}")
+            import traceback
+            traceback.print_exc()
+            return False
+
+    def run(self):
+        """Main CLI loop."""
+        if not self.initialize():
+            return
+        self.show_welcome()
+        while True:
+            try:
+                command = self.get_command()
+                if command.lower() in ['quit', 'exit']:
+                    self.console.print("[yellow]Goodbye![/yellow]")
+                    break
+                if command:
+                    self.execute_command(command)
+            except KeyboardInterrupt:
+                self.console.print("\n[yellow]Operation cancelled by user[/yellow]")
+            except Exception as e:
+                self.console.print(f"[red]Error: {str(e)}[/red]")
+    
+    def show_welcome(self):
+        """Display welcome message and system status."""
+        welcome_text = """
+        🤖 [bold]Multi-Agent Development System[/bold] 🤖
+        
+        A sophisticated multi-agent system for software development,
+        featuring intelligent agents, contextual memory, and collaborative workflows.
+        
+        Type 'help' for available commands or 'quit' to exit.
+        """
+        self.console.print(Panel(welcome_text, title="[bold blue]Welcome[/bold blue]", border_style="blue", expand=False))
+        self.show_status()
+    
+    def show_status(self):
+        """Display current system status."""
+        table = Table(title="System Status")
+        table.add_column("Component", style="cyan", no_wrap=True)
+        table.add_column("Status", style="green")
+        table.add_column("Details")
+
+        db_status = "Connected" if self.db_manager else "Disconnected"
+        pm_status = "Ready" if self.project_manager else "Not Ready"
+        ar_status = "Ready" if self.agent_registry else "Not Ready"
+        
+        project_name = "None"
+        if self.current_project_id and self.project_manager:
+            project = self.project_manager.get_project(self.current_project_id)
+            if project:
+                project_name = project.name
+
+        agent_count = 0
+        if self.agent_registry and self.current_project_id:
+            agent_count = len(self.agent_registry.list_agents(self.current_project_id))
+            
+        components = [
+            ("Database", db_status, "PostgreSQL"),
+            ("Project Manager", pm_status, ""),
+            ("Agent Registry", ar_status, f"{agent_count} agents registered"),
+            ("Current Project", project_name, f"ID: {self.current_project_id}" if self.current_project_id else ""),
+        ]
+        
+        for name, status, details in components:
+            table.add_row(name, status, details)
+        
+        self.console.print(table)
+    
+    def get_command(self):
+        """Get command from user."""
+        prompt_text = "[bold blue]mas[/bold blue]"
+        if self.current_project_id and self.project_manager:
+            project = self.project_manager.get_project(self.current_project_id)
+            if project:
+                prompt_text += f" [dim]({project.name})[/dim]"
+        prompt_text += " > "
+        return Prompt.ask(prompt_text, default="").strip()
+    
+    def execute_command(self, command: str):
+        """Execute a CLI command."""
+        parts = command.split()
+        cmd = parts[0].lower()
+        args = parts[1:]
+        
+        commands = {
+            'help': self.show_help,
+            'status': self.show_status,
+            'project': lambda: self.handle_project_command(args),
+            'agent': lambda: self.handle_agent_command(args),
+            'task': lambda: self.handle_task_command(args),
+            'context': lambda: self.handle_context_command(args),
+            'monitor': lambda: self.handle_monitor_command(args),
+            'config': lambda: self.handle_config_command(args),
+        }
+        
+        handler = commands.get(cmd)
+        if handler:
+            handler()
+        else:
+            self.console.print(f"[red]Unknown command: {cmd}[/red]. Type 'help' for options.")
+    
+    def show_help(self):
+        """Display help information."""
+        help_table = Table(title="Available Commands")
+        help_table.add_column("Command", style="cyan")
+        help_table.add_column("Description")
+        help_table.add_column("Usage")
+        
+        commands = [
+            ("help", "Show this help message", "help"),
+            ("status", "Show system status", "status"),
+            ("project", "Project management", "project [create|list|load|info|delete]"),
+            ("agent", "Agent management", "agent [list|create|info|remove]"),
+            ("task", "Task management", "task [create|list|run|status]"),
+            ("context", "Context management", "context [show|update|clear|files|dependencies]"),
+            ("monitor", "System monitoring", "monitor [performance|agents|system]"),
+            ("config", "Configuration", "config [show|set|reset]"),
+            ("quit/exit", "Exit the system", "quit"),
+        ]
+        
+        for cmd, desc, usage in commands:
+            help_table.add_row(cmd, desc, usage)
+        
+        self.console.print(help_table)
+    
+    def handle_project_command(self, args: List[str]):
+        """Handle project-related commands."""
+        if not self.project_manager:
+            self.console.print("[red]Project Manager is not initialized.[/red]")
+            return
+
+        if not args:
+            self.console.print("Usage: project [create|list|load|info|delete]")
+            return
+            
+        subcommand = args[0]
+        
+        if subcommand == 'create': self.create_project()
+        elif subcommand == 'list': self.list_projects()
+        elif subcommand == 'load': self.load_project(args[1] if len(args) > 1 else None)
+        elif subcommand == 'info': self.show_project_info()
+        elif subcommand == 'delete': self.delete_project(args[1] if len(args) > 1 else None)
+        else: self.console.print(f"Unknown project command: {subcommand}")
+
+    def create_project(self):
+        """Create a new project interactively."""
+        if not self.project_manager or not self.context_manager:
+            self.console.print("[red]Required managers not initialized.[/red]")
+            return
+        
+        self.console.print("[bold]Creating New Project[/bold]")
+        name = Prompt.ask("Project name")
+        if not name:
+            self.console.print("[red]Project name cannot be empty.[/red]")
+            return
+        
+        description = Prompt.ask("Project description", default="")
+        project_type = Prompt.ask("Project type", choices=["web_app", "api", "mobile_app"], default="web_app")
+        tech_stack_str = Prompt.ask("Technologies (comma-separated)", default="python, fastapi, react")
+        tech_stack = [tech.strip() for tech in tech_stack_str.split(',') if tech.strip()]
+
+        try:
+            project_id = self.project_manager.create_project(
+                name=name,
+                description=description,
+                project_type=project_type,
+                tech_stack=tech_stack
+            )
+            
+            project_data_for_context = {
+                "name": name, 
+                "description": description, 
+                "project_type": project_type, 
+                "tech_stack": tech_stack
+            }
+            self.context_manager.initialize_project_context(project_id, project_data_for_context)
+            
+            self.current_project_id = project_id
+            self.console.print(f"[green]✓[/green] Project '{name}' created with ID: {project_id}")
+        except Exception as e:
+            self.console.print(f"[red]✗[/red] Failed to create project: {e}")
+    
+    def list_projects(self):
+        """List all projects."""
+        if not self.project_manager:
+            self.console.print("[red]Project Manager not initialized.[/red]")
+            return
+        
+        projects = self.project_manager.list_projects()
+        if not projects:
+            self.console.print("No projects found.")
+            return
+
+        table = Table(title="Projects")
+        table.add_column("ID", style="dim")
+        table.add_column("Name", style="cyan")
+        table.add_column("Type")
+        table.add_column("Status")
+        table.add_column("Last Modified")
+
+        for project in projects:
+            # Projects are returned as dictionaries from list_projects
+            table.add_row(
+                project['id'],
+                project['name'],
+                project['project_type'],
+                project['status'],
+                project['updated_at']
+            )
+        self.console.print(table)
+    
+    def load_project(self, project_id: Optional[str]):
+        """Load a project."""
+        if not self.project_manager or not self.context_manager:
+            self.console.print("[red]Required managers not initialized.[/red]")
+            return
+        if not project_id:
+            self.console.print("Usage: project load <project_id>")
+            return
+        
+        project = self.project_manager.load_project(project_id)
+        if project:
+            self.current_project_id = project.id
+            self.context_manager.get_project_context(project.id)
+            self.console.print(f"[green]✓[/green] Project '{project.name}' loaded.")
+        else:
+            self.console.print(f"[red]Project with ID '{project_id}' not found.[/red]")
+    
+    def delete_project(self, project_id: Optional[str]):
+        """Delete a project."""
+        if not self.project_manager:
+            self.console.print("[red]Project Manager not initialized.[/red]")
+            return
+        if not project_id:
+            self.console.print("Usage: project delete <project_id>")
+            return
+        
+        project = self.project_manager.get_project(project_id)
+        if not project:
+            self.console.print(f"[red]Project '{project_id}' not found.[/red]")
+            return
+
+        if Confirm.ask(f"Are you sure you want to delete project '{project.name}'?"):
+            if self.project_manager.delete_project(project_id):
+                if self.current_project_id == project_id:
+                    self.current_project_id = None
+                self.console.print(f"[green]✓[/green] Project '{project.name}' deleted.")
+            else:
+                self.console.print(f"[red]✗[/red] Failed to delete project.")
+    
+    def show_project_info(self):
+        """Show current project information."""
+        if not self.project_manager or not self.context_manager:
+            self.console.print("[red]Required managers not initialized.[/red]")
+            return
+        if not self.current_project_id:
+            self.console.print("No project loaded. Use 'project load <id>'.")
+            return
+        
+        project = self.project_manager.get_project(self.current_project_id)
+        if not project:
+            self.console.print(f"[red]Project with ID '{self.current_project_id}' not found.[/red]")
+            return
+
+        info_table = Table(title=f"Project: {project.name}")
+        info_table.add_column("Property", style="cyan")
+        info_table.add_column("Value")
+        
+        info_table.add_row("ID", project.id)
+        info_table.add_row("Name", project.name)
+        info_table.add_row("Description", project.description or "N/A")
+        info_table.add_row("Type", project.project_type)
+        info_table.add_row("Status", project.status)
+        info_table.add_row("Tech Stack", ", ".join(project.tech_stack))
+        info_table.add_row("Current Phase", project.current_phase)
+        info_table.add_row("Completion", f"{project.completion_percentage:.1f}%")
+        info_table.add_row("Created", project.created_at.strftime("%Y-%m-%d %H:%M"))
+        info_table.add_row("Updated", project.updated_at.strftime("%Y-%m-%d %H:%M"))
+        
+        self.console.print(info_table)
+        
+        context = self.context_manager.get_context_summary(project.id)
+        self.console.print(Panel(json.dumps(context, indent=2), title="[bold]Context Summary[/bold]", border_style="green"))
+
+    def handle_agent_command(self, args: List[str]):
+    
+        """Handle agent-related commands."""
+        if not args:
+            self.console.print("Usage: agent [list|create|info|remove]")
+            return
+            
+        subcommand = args[0]
+
+        if subcommand == 'list':
+            self.list_agents()
+        elif subcommand == 'create':
+            self.create_agent()
+        elif subcommand == 'info':
+            if len(args) > 1:
+                self.show_agent_info(args[1])
+            else:
+                self.console.print("Usage: agent info <agent_id>")
+        elif subcommand == 'remove':
+            if len(args) > 1:
+                self.remove_agent(args[1])
+            else:
+                self.console.print("Usage: agent remove <agent_id>")
+        else:
+            self.console.print(f"Unknown agent command: {subcommand}")
+    
+    def list_agents(self):
+        """List all agents."""
+        if not self.agent_registry:
+            self.console.print("[red]Agent Registry not initialized.[/red]")
+            return
+            
+        try:
+            # List agents for current project if loaded, otherwise all agents
+            agents = self.agent_registry.list_agents(self.current_project_id)
+            
+            if not agents:
+                self.console.print("No agents registered")
+                return
+            
+            table = Table(title="Registered Agents")
+            table.add_column("ID", style="cyan")
+            table.add_column("Type")
+            table.add_column("Status")
+            table.add_column("Specialization")
+            table.add_column("Tasks Completed")
+            
+            for agent in agents:
+                table.add_row(
+                    agent.agent_id or "Unknown",
+                    agent.agent_type or "Unknown",
+                    agent.status.value if agent.status else "Unknown",
+                    agent.specialization or "General",
+                    str(getattr(agent, 'tasks_completed', 0))
+                )
+            
+            self.console.print(table)
+            
+        except Exception as e:
+            self.console.print(f"[red]Error listing agents: {str(e)}[/red]")
+    
+    def create_agent(self):
+        """Create a new agent interactively."""
+        if not self.agent_factory or not self.agent_registry:
+            self.console.print("[red]Required components not initialized.[/red]")
+            return
+            
+        if not self.current_project_id:
+            self.console.print("[red]Please load a project first.[/red]")
+            return
+            
+        self.console.print("[bold]Creating New Agent[/bold]")
+        
+        try:
+            agent_type = Prompt.ask(
+                "Agent type",
+                choices=["developer", "architect", "analyzer", "coordinator", "tester", "reviewer"],
+                default="developer"
+            )
+            
+            specialization = Prompt.ask("Specialization (optional)", default="")
+            
+            agent = self.agent_factory.create_agent(
+                agent_type=agent_type, 
+                project_id=self.current_project_id,
+                specialization=specialization
+            )
+            self.agent_registry.register_agent(agent)
+            
+            self.console.print(f"[green]✓[/green] Agent '{agent.agent_id}' created successfully")
+            
+        except Exception as e:
+            self.console.print(f"[red]✗[/red] Failed to create agent: {str(e)}")
+    
+    def remove_agent(self, agent_id: str):
+        """Remove an agent."""
+        if not self.agent_registry:
+            self.console.print("[red]Agent Registry not initialized.[/red]")
+            return
+            
+        if not self.current_project_id:
+            self.console.print("[red]Please load a project first.[/red]")
+            return
+            
+        try:
+            agent = self.agent_registry.get_agent(self.current_project_id, agent_id)
+            if not agent:
+                self.console.print(f"[red]Agent '{agent_id}' not found[/red]")
+                return
+                
+            if Confirm.ask(f"Are you sure you want to remove agent '{agent_id}'?"):
+                self.agent_registry.unregister_agent(self.current_project_id, agent_id)
+                self.console.print(f"[green]✓[/green] Agent '{agent_id}' removed")
+            else:
+                self.console.print("Operation cancelled")
+                
+        except Exception as e:
+            self.console.print(f"[red]Error removing agent: {str(e)}[/red]")
+    
+    def show_agent_info(self, agent_id: str):
+        """Show detailed agent information."""
+        if not self.agent_registry:
+            self.console.print("[red]Agent Registry not initialized.[/red]")
+            return
+            
+        if not self.current_project_id:
+            self.console.print("[red]Please load a project first.[/red]")
+            return
+            
+        try:
+            agent = self.agent_registry.get_agent(self.current_project_id, agent_id)
+            if not agent:
+                self.console.print(f"Agent '{agent_id}' not found")
+                return
+            
+            info_table = Table(title=f"Agent: {agent_id}")
+            info_table.add_column("Property", style="cyan")
+            info_table.add_column("Value")
+            
+            info_table.add_row("ID", agent.agent_id or "N/A")
+            info_table.add_row("Type", agent.agent_type or "N/A")
+            info_table.add_row("Status", agent.status.value if agent.status else "N/A")
+            info_table.add_row("Specialization", agent.specialization or "General")
+            info_table.add_row("Tasks Completed", str(getattr(agent, 'tasks_completed', 0)))
+            info_table.add_row("Success Rate", f"{getattr(agent, 'success_rate', 0):.1%}")
+            info_table.add_row("Created", agent.created_at.strftime("%Y-%m-%d %H:%M:%S") if hasattr(agent, 'created_at') and agent.created_at else "N/A")
+            
+            self.console.print(info_table)
+            
+            # Show capabilities
+            if hasattr(agent, 'capabilities') and agent.capabilities:
+                self.console.print(f"\n[bold]Capabilities:[/bold]")
+                for capability in agent.capabilities:
+                    self.console.print(f"  • {capability}")
+                    
+        except Exception as e:
+            self.console.print(f"[red]Error showing agent info: {str(e)}[/red]")
+    
+    def handle_task_command(self, args: List[str]):
+        """Handle task-related commands."""
+        if not args:
+            self.console.print("Usage: task [create|list|run|status]")
+            return
+            
+        subcommand = args[0]
+        
+        if subcommand == 'create':
+            self.create_task()
+        elif subcommand == 'list':
+            self.list_tasks()
+        elif subcommand == 'run':
+            if len(args) > 1:
+                try:
+                    asyncio.run(self.run_task(args[1]))
+                except Exception as e:
+                    self.console.print(f"[red]Error running task: {str(e)}[/red]")
+            else:
+                self.console.print("Usage: task run <task_id>")
+        elif subcommand == 'status':
+            if len(args) > 1:
+                self.show_task_status(args[1])
+            else:
+                self.list_tasks()
+        else:
+            self.console.print(f"Unknown task command: {subcommand}")
+    
+    def create_task(self):
+        """Create a new task interactively."""
+        if not self.current_project_id:
+            self.console.print("[red]Please load a project first[/red]")
+            return
+            
+        if not self.agent_registry:
+            self.console.print("[red]Agent Registry not initialized.[/red]")
+            return
+            
+        self.console.print("[bold]Creating New Task[/bold]")
+        
+        try:
+            task_type = Prompt.ask(
+                "Task type",
+                choices=["analysis", "development", "testing", "review", "architecture"],
+                default="development"
+            )
+            
+            description = Prompt.ask("Task description")
+            if not description or not description.strip():
+                self.console.print("[red]Task description cannot be empty[/red]")
+                return
+                
+            priority = Prompt.ask("Priority", choices=["low", "medium", "high", "critical"], default="medium")
+            
+            # Show available agents
+            agents = self.agent_registry.list_agents(self.current_project_id)
+            if not agents:
+                self.console.print("[red]No agents available. Create an agent first.[/red]")
+                return
+            
+            self.console.print("\nAvailable agents:")
+            for i, agent in enumerate(agents):
+                self.console.print(f"  {i+1}. {agent.agent_id} ({agent.agent_type})")
+            
+            try:
+                agent_choice = int(Prompt.ask("Select agent (number)", default="1")) - 1
+                if 0 <= agent_choice < len(agents):
+                    selected_agent = agents[agent_choice]
+                    
+                    # Create task (this would integrate with your task management system)
+                    task_data = {
+                        'type': task_type,
+                        'description': description,
+                        'priority': priority,
+                        'agent_id': selected_agent.agent_id,
+                        'project_id': self.current_project_id,
+                        'created_at': datetime.now()
+                    }
+                    
+                    # TODO: Integrate with real task storage
+                    self.console.print(f"[green]✓[/green] Task created and assigned to {selected_agent.agent_id}")
+                    self.console.print("[yellow]Note: Task storage not yet implemented[/yellow]")
+                    
+                else:
+                    self.console.print("[red]Invalid agent selection[/red]")
+                    
+            except (ValueError, IndexError):
+                self.console.print("[red]Invalid selection[/red]")
+                
+        except Exception as e:
+            self.console.print(f"[red]Error creating task: {str(e)}[/red]")
+    
+    def list_tasks(self):
+        """List all tasks."""
+        # TODO: Integrate with task management system
+        self.console.print("[yellow]Task listing not yet implemented[/yellow]")
+    
+    def show_task_status(self, task_id: str):
+        """Show task status."""
+        # TODO: Integrate with task management system
+        self.console.print(f"[yellow]Task status for '{task_id}' not yet implemented[/yellow]")
+    
+    async def run_task(self, task_id: str):
+        """Run a specific task."""
+        with Progress(
+            SpinnerColumn(),
+            TextColumn("[progress.description]{task.description}"),
+            console=self.console
+        ) as progress:
+            task = progress.add_task(f"Running task {task_id}...", total=None)
+            
+            try:
+                # TODO: Integrate with real task execution
+                await asyncio.sleep(2)
+                
+                progress.update(task, description=f"Task {task_id} completed")
+                
+            except Exception as e:
+                progress.update(task, description=f"Task {task_id} failed: {str(e)}")
+                raise
+            
+        self.console.print(f"[green]✓[/green] Task {task_id} completed successfully")
+    
+    def handle_context_command(self, args: List[str]):
+        """Handle context-related commands."""
+        if not args:
+            self.console.print("Usage: context [show|update|clear|files|dependencies]")
+            return
+            
+        if not self.current_project_id:
+            self.console.print("[red]Please load a project first[/red]")
+            return
+            
+        subcommand = args[0]
+        
+        if subcommand == 'show':
+            self.show_context()
+        elif subcommand == 'update':
+            self.update_context()
+        elif subcommand == 'clear':
+            self.clear_context()
+        elif subcommand == 'files':
+            self.show_context_files()
+        elif subcommand == 'dependencies':
+            self.show_context_dependencies()
+        else:
+            self.console.print(f"Unknown context command: {subcommand}")
+    
+    def show_context(self):
+        """Show current project context."""
+        if not self.project_manager or not self.context_manager:
+            self.console.print("[red]Required managers not initialized.[/red]")
+            return
+            
+        try:
+            project = self.project_manager.get_project(self.current_project_id)
+            if not project:
+                self.console.print("[red]Current project not found[/red]")
+                return
+                
+            context = self.context_manager.get_project_context(project.id)
+            
+            if not context:
+                self.console.print("No context available for current project")
+                return
+            
+            # Context summary
+            summary_table = Table(title="Project Context Summary")
+            summary_table.add_column("Metric", style="cyan")
+            summary_table.add_column("Value")
+            
+            summary_table.add_row("Files tracked", str(len(context.files) if hasattr(context, 'files') and context.files else 0))
+            summary_table.add_row("Dependencies", str(len(context.dependencies) if hasattr(context, 'dependencies') and context.dependencies else 0))
+            summary_table.add_row("Current phase", getattr(context, 'current_phase', 'N/A'))
+            summary_table.add_row("Architectural decisions", str(len(context.architectural_decisions) if hasattr(context, 'architectural_decisions') and context.architectural_decisions else 0))
+            summary_table.add_row("Technical debt items", str(len(context.technical_debt) if hasattr(context, 'technical_debt') and context.technical_debt else 0))
+            
+            self.console.print(summary_table)
+            
+            # Recent activity
+            if hasattr(context, 'activity_log') and context.activity_log:
+                self.console.print(f"\n[bold]Recent Activity:[/bold]")
+                for activity in context.activity_log[-5:]:  # Show last 5 activities
+                    timestamp = activity.get('timestamp', 'Unknown')
+                    action = activity.get('action', 'Unknown')
+                    details = activity.get('details', '')
+                    self.console.print(f"  • {timestamp}: {action} {details}")
+            
+        except Exception as e:
+            self.console.print(f"[red]Error showing context: {str(e)}[/red]")
+    
+    def update_context(self):
+        """Update project context."""
+        if not self.project_manager or not self.context_manager:
+            self.console.print("[red]Required managers not initialized.[/red]")
+            return
+            
+        with Progress(
+            SpinnerColumn(),
+            TextColumn("[progress.description]{task.description}"),
+            console=self.console
+        ) as progress:
+            task = progress.add_task("Updating project context...", total=None)
+            
+            try:
+                project = self.project_manager.get_project(self.current_project_id)
+                if not project:
+                    self.console.print("[red]Current project not found[/red]")
+                    return
+                    
+                # TODO: Implement actual context update logic
+                self.console.print("[yellow]Context update not fully implemented[/yellow]")
+                
+                progress.update(task, description="Context updated successfully")
+                
+            except Exception as e:
+                progress.update(task, description=f"Context update failed: {str(e)}")
+                self.console.print(f"[red]Error updating context: {str(e)}[/red]")
+    
+    def clear_context(self):
+        """Clear project context."""
+        if not self.context_manager:
+            self.console.print("[red]Context Manager not initialized.[/red]")
+            return
+            
+        if Confirm.ask("Are you sure you want to clear the project context?"):
+            try:
+                if self.current_project_id:
+                    self.context_manager.clear_context(self.current_project_id)
+                    self.console.print("[green]✓[/green] Project context cleared")
+                else:
+                    self.console.print("[red]No project loaded[/red]")
+            except Exception as e:
+                self.console.print(f"[red]Error clearing context: {str(e)}[/red]")
+        else:
+            self.console.print("Operation cancelled")
+    
+    def show_context_files(self):
+        """Show context files."""
+        # TODO: Implement context files display
+        self.console.print("[yellow]Context files display not yet implemented[/yellow]")
+    
+    def show_context_dependencies(self):
+        """Show context dependencies."""
+        # TODO: Implement context dependencies display
+        self.console.print("[yellow]Context dependencies display not yet implemented[/yellow]")
+    
+    def handle_monitor_command(self, args: List[str]):
+        """Handle monitoring commands."""
+        if not args:
+            self.console.print("Usage: monitor [performance|agents|system]")
+            return
+            
+        subcommand = args[0]
+        
+        if subcommand == 'performance':
+            self.show_performance_metrics()
+        elif subcommand == 'agents':
+            self.show_agent_metrics()
+        elif subcommand == 'system':
+            self.show_system_metrics()
+        else:
+            self.console.print(f"Unknown monitor command: {subcommand}")
+    
+    def show_performance_metrics(self):
+        """Show system performance metrics."""
+        if not self.performance_monitor:
+            self.console.print("[red]Performance Monitor not initialized.[/red]")
+            return
+            
+        try:
+            metrics = self.performance_monitor.get_current_metrics()
+            
+            perf_table = Table(title="Performance Metrics")
+            perf_table.add_column("Metric", style="cyan")
+            perf_table.add_column("Value")
+            perf_table.add_column("Status")
+            
+            # Get system metrics
+            system_metrics = self.performance_monitor.get_system_metrics()
+            
+            if system_metrics:
+                metrics_data = [
+                    ("CPU Usage", f"{system_metrics.get('cpu_percent', 0):.1f}%", 
+                     "Good" if system_metrics.get('cpu_percent', 0) < 80 else "Warning"),
+                    ("Memory Usage", f"{system_metrics.get('memory_percent', 0):.1f}%", 
+                     "Good" if system_metrics.get('memory_percent', 0) < 80 else "Warning"),
+                    ("Active Operations", str(system_metrics.get('active_operations', 0)), "Good"),
+                    ("Total Metrics", str(system_metrics.get('total_metrics', 0)), "Good"),
+                    ("Uptime", f"{system_metrics.get('uptime_seconds', 0) / 3600:.1f} hours", "Good")
+                ]
+                
+                for metric_name, value, status in metrics_data:
+                    perf_table.add_row(metric_name, value, status)
+            else:
+                perf_table.add_row("No metrics", "N/A", "N/A")
+            
+            self.console.print(perf_table)
+            
+        except Exception as e:
+            self.console.print(f"[red]Error showing performance metrics: {str(e)}[/red]")
+    
+    def show_agent_metrics(self):
+        """Show agent performance metrics."""
+        if not self.agent_registry:
+            self.console.print("[red]Agent Registry not initialized.[/red]")
+            return
+            
+        try:
+            agents = self.agent_registry.list_agents(self.current_project_id)
+            
+            if not agents:
+                self.console.print("No agents to monitor")
+                return
+            
+            metrics_table = Table(title="Agent Metrics")
+            metrics_table.add_column("Agent ID", style="cyan")
+            metrics_table.add_column("Type")
+            metrics_table.add_column("Tasks")
+            metrics_table.add_column("Success Rate")
+            metrics_table.add_column("Avg Response Time")
+            
+            for agent in agents:
+                metrics_table.add_row(
+                    agent.agent_id or "Unknown",
+                    agent.agent_type or "Unknown",
+                    str(getattr(agent, 'tasks_completed', 0)),
+                    f"{getattr(agent, 'success_rate', 0):.1%}",
+                    f"{getattr(agent, 'avg_response_time', 0):.2f}s"
+                )
+            
+            self.console.print(metrics_table)
+            
+        except Exception as e:
+            self.console.print(f"[red]Error showing agent metrics: {str(e)}[/red]")
+    
+    def show_system_metrics(self):
+        """Show system metrics."""
+        try:
+            system_table = Table(title="System Metrics")
+            system_table.add_column("Metric", style="cyan")
+            system_table.add_column("Value")
+            system_table.add_column("Status")
+            
+            # Get system metrics from performance monitor
+            if self.performance_monitor:
+                sys_metrics = self.performance_monitor.get_system_metrics()
+                
+                metrics = [
+                    ("CPU Usage", f"{sys_metrics.get('cpu_percent', 0):.1f}%", 
+                     "Good" if sys_metrics.get('cpu_percent', 0) < 80 else "Warning"),
+                    ("Memory Usage", f"{sys_metrics.get('memory_percent', 0):.1f}%", 
+                     "Good" if sys_metrics.get('memory_percent', 0) < 80 else "Warning"),
+                    ("Disk Usage", f"{sys_metrics.get('disk_percent', 0):.1f}%", 
+                     "Good" if sys_metrics.get('disk_percent', 0) < 90 else "Warning"),
+                    ("Active Agents", str(len(self.agent_registry.list_agents(self.current_project_id)) if self.agent_registry else 0), "Good"),
+                    ("Active Projects", "1" if self.current_project_id else "0", "Good"),
+                    ("Database Status", "Connected" if self.db_manager else "Disconnected", 
+                     "Good" if self.db_manager else "Warning"),
+                ]
+            else:
+                metrics = [
+                    ("Performance Monitor", "Not initialized", "Error"),
+                ]
+            
+            for metric, value, status in metrics:
+                system_table.add_row(metric, value, status)
+            
+            self.console.print(system_table)
+            
+        except Exception as e:
+            self.console.print(f"[red]Error showing system metrics: {str(e)}[/red]")
+    
+    def handle_config_command(self, args: List[str]):
+        """Handle configuration commands."""
+        if not args:
+            self.console.print("Usage: config [show|set|reset]")
+            return
+            
+        subcommand = args[0]
+        
+        if subcommand == 'show':
+            self.show_config()
+        elif subcommand == 'set':
+            if len(args) >= 3:
+                self.set_config(args[1], args[2])
+            else:
+                self.console.print("Usage: config set <key> <value>")
+        elif subcommand == 'reset':
+            self.reset_config()
+        else:
+            self.console.print(f"Unknown config command: {subcommand}")
+    
+    def show_config(self):
+        """Show current configuration."""
+        try:
+            config_table = Table(title="System Configuration")
+            config_table.add_column("Setting", style="cyan")
+            config_table.add_column("Value")
+            config_table.add_column("Description")
+            
+            # Example configuration items
+            configs = [
+                ("max_agents", "10", "Maximum number of concurrent agents"),
+                ("context_cache_ttl", "1800", "Context cache TTL in seconds"),
+                ("performance_monitoring", "enabled", "Performance monitoring status"),
+                ("log_level", "INFO", "System log level"),
+                ("auto_save", "true", "Auto-save project changes"),
+            ]
+            
+            for setting, value, desc in configs:
+                config_table.add_row(setting, value, desc)
+            
+            self.console.print(config_table)
+            self.console.print("[yellow]Note: Configuration system not fully implemented[/yellow]")
+            
+        except Exception as e:
+            self.console.print(f"[red]Error showing configuration: {str(e)}[/red]")
+    
+    def set_config(self, key: str, value: str):
+        """Set a configuration value."""
+        try:
+            # TODO: Integrate with real configuration system
+            self.console.print(f"[green]✓[/green] Configuration '{key}' set to '{value}'")
+            self.console.print("[yellow]Note: Configuration persistence not yet implemented[/yellow]")
+            
+        except Exception as e:
+            self.console.print(f"[red]Error setting configuration: {str(e)}[/red]")
+    
+    def reset_config(self):
+        """Reset configuration to defaults."""
+        if Confirm.ask("Are you sure you want to reset all configuration to defaults?"):
+            try:
+                # TODO: Integrate with real configuration system
+                self.console.print("[green]✓[/green] Configuration reset to defaults")
+                self.console.print("[yellow]Note: Configuration system not fully implemented[/yellow]")
+                
+            except Exception as e:
+                self.console.print(f"[red]Error resetting configuration: {str(e)}[/red]")
+        else:
+            self.console.print("Operation cancelled")
+    
+    def cleanup(self):
+        """Clean up resources before exit."""
+        try:
+            if self.db_manager:
+                # Note: Ensure close() method exists in DatabaseManager
+                if hasattr(self.db_manager, 'close'):
+                    self.db_manager.close()
+            if self.performance_monitor:
+                # Note: Ensure stop() method exists in PerformanceMonitor
+                # For now, we'll just clear metrics
+                self.performance_monitor.clear_metrics()
+                
+        except Exception as e:
+            self.console.print(f"[red]Error during cleanup: {str(e)}[/red]")
+
+
+def main():
+    """Main entry point for CLI."""
+    cli = CLI()
+    try:
+        cli.run()
+    except KeyboardInterrupt:
+        cli.console.print("\n[yellow]Interrupted by user[/yellow]")
+    except Exception as e:
+        cli.console.print(f"[red]Fatal error: {str(e)}[/red]")
+        import traceback
+        traceback.print_exc()
+    finally:
+        cli.cleanup()
+
+
+if __name__ == "__main__":
+    main()
+```
+
+---
+## 📄 Fichier : agents/factory.py
+
+```python
+"""
+Factory pour créer et configurer les agents
+"""
+from dataclasses import dataclass
+import os
+import uuid
+from typing import Dict, List, Any, Optional, TYPE_CHECKING
+
+# --- DÉBUT DE LA CORRECTION : Garde d'importation ---
+if TYPE_CHECKING:
+    from agents.base_agent import BaseAgent
+# --- FIN DE LA CORRECTION ---
+
+from agents.specialized import (
+    DeveloperAgent, ArchitectAgent, AnalyzerAgent,
+    CoordinatorAgent, TesterAgent, ReviewerAgent
+)
+from core.context_manager import ContextManager
+from persistence.database import DatabaseManager
+from agents.prompt_manager import ModularPromptManager
+from core.contextual_memory_manager import ContextualMemoryManager
+from agents.specialized_agents import BaseSpecializedAgent
+
+from core.models import AgentConfiguration, AgentType
+
+@dataclass
+class AgentTemplate:
+    """Template de configuration d'agent"""
+    name: str
+    agent_type: str
+    system_message: str
+    capabilities: List[str]
+    llm_config: Dict[str, Any]
+    specialization: str = ""
+    max_auto_reply: int = 3
+
+
+class AgentFactory:
+    """Factory pour créer des agents configurés"""
+    
+    def __init__(self, db_manager: DatabaseManager, memory_manager: ContextualMemoryManager, 
+                 prompt_manager: ModularPromptManager, config: Dict[str, Any]):
+        self.db_manager = db_manager
+        self.memory_manager = memory_manager
+        self.prompt_manager = prompt_manager
+        self.config = config
+
+        self.agent_classes = {
+            "developer": DeveloperAgent,
+            "architect": ArchitectAgent,
+            "analyzer": AnalyzerAgent,
+            "coordinator": CoordinatorAgent,
+            "tester": TesterAgent,
+            "reviewer": ReviewerAgent
+        }
+        
+        if "llm_config" not in self.config:
+            self.config["llm_config"] = {
+                "config_list": [{"model": "gpt-4", "api_key": os.environ.get("OPENAI_API_KEY")}]
+            }
+        
+        # Templates par défaut
+        self.default_templates = self._load_default_templates()
+        
+    def create_agent(
+        self, 
+        agent_type: str, 
+        project_id: str, 
+        name: Optional[str] = None,
+        specialization: str = "",
+        custom_config: Optional[Dict[str, Any]] = None
+    ) -> BaseSpecializedAgent:
+        """Crée un agent du type spécifié"""
+        
+        agent_class = self.agent_classes.get(agent_type)
+        if not agent_class:
+            raise ValueError(f"Type d'agent non supporté: {agent_type}")
+        
+        if not name:
+            name = f"{agent_type}_{specialization or 'gen'}_{uuid.uuid4().hex[:6]}"
+
+        # CORRECTION : Créer un objet de configuration complet
+        agent_config_obj = self._get_or_create_agent_config(
+            name, AgentType(agent_type), specialization, custom_config
+        )
+
+        # CORRECTION : Appeler le constructeur de l'agent avec les bons arguments
+        agent_instance = agent_class(
+            name=name,
+            config=agent_config_obj,
+            db_manager=self.db_manager,
+            memory_manager=self.memory_manager,
+            prompt_manager=self.prompt_manager,
+            project_id=project_id
+        )
+        
+        return agent_instance
+
+
+    
+    def create_project_team(self, project_type: str, project_id: str,
+                          tech_stack: List[str]) -> List['BaseAgent']: # <--- CORRECTION ICI
+        """Crée une équipe d'agents pour un projet"""
+        
+        team_composition = self._determine_team_composition(project_type, tech_stack)
+        agents = []
+        
+        for agent_spec in team_composition:
+            agent = self.create_agent(
+                agent_type=agent_spec["type"],
+                project_id=project_id,
+                name=agent_spec.get("name"),
+                specialization=agent_spec.get("specialization", ""),
+                custom_config=agent_spec.get("config", {})
+            )
+            agents.append(agent)
+        
+        return agents
+
+
+    def _load_default_templates(self) -> Dict[str, AgentTemplate]:
+        """Charge les templates par défaut"""
+        
+        return {
+            "developer": AgentTemplate(
+                name="Developer",
+                agent_type="developer",
+                system_message="""Tu es un développeur expert. Tes responsabilités:
+                - Écrire du code de haute qualité
+                - Implémenter les fonctionnalités demandées
+                - Respecter les bonnes pratiques
+                - Collaborer efficacement avec l'équipe""",
+                capabilities=["code_generation", "debugging", "testing", "refactoring"],
+                llm_config=self.config.get("llm_config", {}),
+                specialization="fullstack"
+            ),
+            
+            "architect": AgentTemplate(
+                name="Architect",
+                agent_type="architect",
+                system_message="""Tu es un architecte logiciel expert. Tes responsabilités:
+                - Concevoir l'architecture du système
+                - Définir les patterns techniques
+                - Assurer la scalabilité
+                - Guider les décisions techniques""",
+                capabilities=["system_design", "pattern_recommendation", "scalability_planning"],
+                llm_config=self.config.get("llm_config", {}),
+                specialization="system_architecture"
+            ),
+            
+            "analyzer": AgentTemplate(
+                name="Analyzer",
+                agent_type="analyzer",
+                system_message="""Tu es un analyste de code expert. Tes responsabilités:
+                - Analyser la qualité du code
+                - Identifier les problèmes de performance
+                - Détecter les vulnérabilités
+                - Proposer des améliorations""",
+                capabilities=["code_analysis", "performance_analysis", "security_analysis"],
+                llm_config=self.config.get("llm_config", {}),
+                specialization="quality_analysis"
+            ),
+            
+            "coordinator": AgentTemplate(
+                name="Coordinator",
+                agent_type="coordinator",
+                system_message="""Tu es un coordinateur de projet expert. Tes responsabilités:
+                - Orchestrer le travail de l'équipe
+                - Planifier et prioriser les tâches
+                - Résoudre les conflits
+                - Suivre l'avancement""",
+                capabilities=["task_coordination", "resource_management", "progress_tracking"],
+                llm_config=self.config.get("llm_config", {}),
+                specialization="project_management"
+            ),
+            
+            "tester": AgentTemplate(
+                name="Tester",
+                agent_type="tester",
+                system_message="""Tu es un expert en tests. Tes responsabilités:
+                - Concevoir des stratégies de test
+                - Écrire des tests automatisés
+                - Identifier et reporter les bugs
+                - Assurer la qualité du produit""",
+                capabilities=["test_generation", "test_execution", "quality_assurance"],
+                llm_config=self.config.get("llm_config", {}),
+                specialization="automated_testing"
+            ),
+            
+            "reviewer": AgentTemplate(
+                name="Reviewer",
+                agent_type="reviewer",
+                system_message="""Tu es un expert en revue de code. Tes responsabilités:
+                - Réviser le code pour la qualité
+                - Identifier les problèmes potentiels
+                - Proposer des améliorations
+                - Maintenir les standards""",
+                capabilities=["code_review", "quality_assessment", "best_practices"],
+                llm_config=self.config.get("llm_config", {}),
+                specialization="code_quality"
+            )
+        }
+    
+    def _get_agent_template(self, agent_type: str, specialization: str) -> AgentTemplate:
+        """Récupère le template d'un agent"""
+        
+        base_template = self.default_templates.get(agent_type)
+        if not base_template:
+            raise ValueError(f"Template non trouvé pour: {agent_type}")
+        
+        # Adapter selon la spécialisation
+        if specialization:
+            # Créer une copie du template pour éviter de modifier l'original
+            template = AgentTemplate(
+                name=base_template.name,
+                agent_type=base_template.agent_type,
+                system_message=base_template.system_message + f"\nSpécialisation: {specialization}",
+                capabilities=base_template.capabilities.copy(),
+                llm_config=base_template.llm_config.copy(),
+                specialization=specialization,
+                max_auto_reply=base_template.max_auto_reply
+            )
+            
+            # Ajouter des capacités spécifiques
+            if specialization == "frontend" and agent_type == "developer":
+                template.capabilities.extend(["ui_development", "responsive_design"])
+            elif specialization == "backend" and agent_type == "developer":
+                template.capabilities.extend(["api_development", "database_design"])
+            
+            return template
+        
+        return base_template
+    
+    def _build_agent_config(self, template: AgentTemplate, 
+                          custom_config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Construit la configuration finale d'un agent"""
+        
+        config = {
+            "system_message": template.system_message,
+            "capabilities": template.capabilities,
+            "llm_config": template.llm_config.copy(),
+            "max_auto_reply": template.max_auto_reply,
+            "specialization": template.specialization
+        }
+        
+        # Appliquer la configuration personnalisée
+        if custom_config:
+            config.update(custom_config)
+        
+        return config
+    
+    def _determine_team_composition(self, project_type: str, 
+                                  tech_stack: List[str]) -> List[Dict[str, Any]]:
+        """Détermine la composition de l'équipe selon le projet"""
+        
+        base_team = [
+            {"type": "coordinator", "name": "ProjectCoordinator"}
+        ]
+        
+        if project_type == "web_application":
+            base_team.extend([
+                {"type": "architect", "name": "SystemArchitect"},
+                {"type": "developer", "name": "BackendDev", "specialization": "backend"},
+                {"type": "developer", "name": "FrontendDev", "specialization": "frontend"},
+                {"type": "tester", "name": "QATester"},
+                {"type": "reviewer", "name": "CodeReviewer"}
+            ])
+        
+        elif project_type == "mobile_app":
+            base_team.extend([
+                {"type": "architect", "name": "MobileArchitect"},
+                {"type": "developer", "name": "MobileDev", "specialization": "mobile"},
+                {"type": "tester", "name": "MobileTester", "specialization": "mobile"},
+                {"type": "reviewer", "name": "MobileReviewer"}
+            ])
+        
+        elif project_type == "api_service":
+            base_team.extend([
+                {"type": "architect", "name": "APIArchitect"},
+                {"type": "developer", "name": "APIDeveloper", "specialization": "api"},
+                {"type": "tester", "name": "APITester", "specialization": "api"},
+                {"type": "analyzer", "name": "SecurityAnalyzer", "specialization": "security"}
+            ])
+        
+        elif project_type == "data_pipeline":
+            base_team.extend([
+                {"type": "architect", "name": "DataArchitect", "specialization": "data"},
+                {"type": "developer", "name": "DataEngineer", "specialization": "data"},
+                {"type": "analyzer", "name": "DataAnalyzer", "specialization": "data"},
+                {"type": "tester", "name": "DataTester", "specialization": "data"}
+            ])
+        
+        else:
+            # Configuration générique
+            base_team.extend([
+                {"type": "architect", "name": "GeneralArchitect"},
+                {"type": "developer", "name": "GeneralDeveloper"},
+                {"type": "tester", "name": "GeneralTester"}
+            ])
+        
+        return base_team
+    
+    def _get_or_create_agent_config(self, name: str, agent_type: AgentType, 
+                               specialization: str, custom_config: Optional[Dict]) -> AgentConfiguration:
+        """
+        Crée un objet de configuration structuré pour l'agent.
+        """
+        llm_config = self.config.get("llm_config", {})
+        if custom_config and custom_config.get("llm_config"):
+            llm_config.update(custom_config["llm_config"])
+
+        # CORRECTION : Utiliser le template approprié pour le system_message
+        template = self._get_agent_template(agent_type.value, specialization)
+        
+        return AgentConfiguration(
+            name=name,
+            agent_type=agent_type,
+            specialization=specialization,
+            system_message=template.system_message,
+            llm_config=llm_config,
+            max_consecutive_auto_reply=10,
+            human_input_mode="NEVER",
+            code_execution_config={"use_docker": False},
+            capabilities=template.capabilities,
+            dependencies=[]
+        )
+
+    def _get_agent_capabilities(self, agent_type: AgentType, specialization: str) -> List[str]:
+        """Définit les capacités de base d'un agent."""
+        base_capabilities = {
+            AgentType.DEVELOPER: ["code_writing", "debugging", "testing"],
+            AgentType.ARCHITECT: ["system_design", "pattern_recognition"],
+            AgentType.ANALYZER: ["code_analysis", "quality_metrics"],
+            AgentType.COORDINATOR: ["task_planning", "progress_tracking"],
+            AgentType.TESTER: ["test_design", "test_automation"],
+            AgentType.REVIEWER: ["code_review", "standard_enforcement"]
+        }
+        return base_capabilities.get(agent_type, [])
+```
+
+---
+## 📄 Fichier : core/project_manager.py
+
+```python
+import uuid
+from datetime import datetime
+from typing import Dict, List, Any, Optional, TYPE_CHECKING
+from pathlib import Path
+from dataclasses import asdict
+
+from persistence.database import DatabaseManager
+from persistence.models import Project, ProjectStatus
+from context.project_context import ProjectContextManager
+from context.snapshot_manager import SnapshotManager
+from monitoring.performance_monitor import PerformanceMonitor
+
+# --- DÉBUT DE LA CORRECTION : Garde d'importation pour casser la boucle ---
+# Ces imports ne seront effectués que par les outils d'analyse de type,
+# et non par l'interpréteur Python, ce qui résout l'erreur.
+if TYPE_CHECKING:
+    from agents.factory import AgentFactory
+    from agents.registry import AgentRegistry
+    from agents.base_agent import BaseAgent
+
+    
+class ProjectManager:
+    """Gestionnaire principal des projets"""
+    
+    # CORRECTION : Le constructeur reçoit toutes ses dépendances.
+    # C'est une meilleure pratique (Injection de Dépendances).
+    def __init__(self, 
+                 db_manager: DatabaseManager,
+                 agent_factory: 'AgentFactory',
+                 agent_registry: 'AgentRegistry',
+                 project_context: ProjectContextManager,
+                 snapshot_manager: SnapshotManager,
+                 performance_monitor: PerformanceMonitor,
+                 config: Optional[Dict[str, Any]] = None):
+    # --- FIN DE LA CORRECTION ---
+        self.config = config or {}
+        self.db_manager = db_manager
+        self.agent_factory = agent_factory
+        self.agent_registry = agent_registry
+        self.project_context = project_context
+        self.snapshot_manager = snapshot_manager
+        self.performance_monitor = performance_monitor
+        
+        self.active_projects: Dict[str, Project] = {}
+
+    
+
+  
+    def create_project(self, name: str, description: str, project_type: str,
+                  tech_stack: List[str], requirements: Optional[Dict[str, Any]] = None,
+                  user_inputs: Optional[Dict[str, Any]] = None) -> str:
+        """Crée un nouveau projet"""
+        
+        project_id = str(uuid.uuid4())
+        
+        project_obj = Project(
+            id=project_id, 
+            name=name, 
+            description=description, 
+            project_type=project_type,
+            status=ProjectStatus.CREATED, 
+            created_at=datetime.now(), 
+            updated_at=datetime.now(),
+            tech_stack=tech_stack, 
+            requirements=requirements or {}, 
+            user_inputs=user_inputs or {},
+            current_phase="initialization", 
+            completion_percentage=0.0,
+            agents_involved=[], 
+            file_structure={}, 
+            dependencies=[]
+        )
+        
+        # CORRECTION : Convertir l'objet en dictionnaire AVANT de sauvegarder
+        project_dict = project_obj.to_dict()
+        self.db_manager.save_project(project_dict)
+        
+        # CORRECTION : Initialiser le contexte avec les bonnes données
+        self.project_context.initialize_project(project_id, {
+            "name": name,
+            "description": description,
+            "project_type": project_type,
+            "tech_stack": tech_stack,
+            "requirements": requirements or {},
+            "user_inputs": user_inputs or {},
+            "current_phase": "initialization",
+            "completion_percentage": 0.0
+        })
+        
+        initial_agents = self._determine_initial_agents(project_type, tech_stack)
+        created_agents: List['BaseAgent'] = []
+        for agent_type in initial_agents:
+            agent = self.agent_factory.create_agent(
+                agent_type=agent_type, 
+                project_id=project_id
+            )
+            self.agent_registry.register_agent(agent)
+            created_agents.append(agent)
+        
+        # CORRECTION : Utiliser agent.agent_id au lieu de agent.name
+        project_obj.agents_involved = [agent.agent_id for agent in created_agents]
+        updated_project_dict = project_obj.to_dict()
+        self.db_manager.save_project(updated_project_dict)
+
+        project_path = f"./projects/{name}"
+        Path(project_path).mkdir(parents=True, exist_ok=True)
+        self.snapshot_manager.create_snapshot(
+            project_path=project_path, 
+            project_id=project_id, 
+            description="Initial Snapshot"
+        )
+        
+        self.active_projects[project_id] = project_obj
+        
+        print(f"✅ Projet '{name}' créé avec l'ID: {project_id}")
+        return project_id
+        
+
+    def pause_project(self, project_id: str) -> bool:
+        """Met en pause un projet"""
+        project = self.active_projects.get(project_id)
+        if not project:
+            project_dict = self.db_manager.get_project(project_id)
+            if not project_dict:
+                return False
+            project = Project(**project_dict)
+        
+        # CORRECTION : Utiliser la valeur enum correctement
+        project.status = ProjectStatus.PAUSED
+        project.updated_at = datetime.now()
+        self.db_manager.save_project(project.to_dict())
+        
+        self.project_context.clear_context(project_id)
+        if project_id in self.active_projects:
+            del self.active_projects[project_id]
+        
+        print(f"⏸️ Projet '{project.name}' mis en pause")
+        return True
+
+    def resume_project(self, project_id: str) -> bool:
+        """Reprend un projet en pause"""
+        project = self.load_project(project_id)
+        if not project: 
+            return False
+        
+        # CORRECTION : Utiliser la valeur enum correctement
+        project.status = ProjectStatus.ACTIVE
+        project.updated_at = datetime.now()
+        self.db_manager.save_project(project.to_dict())
+        
+        print(f"▶️ Projet '{project.name}' repris")
+        return True
+    def execute_task(self, project_id: str, task_description: str) -> Dict[str, Any]:
+        """Exécute une tâche sur un projet"""
+        project = self.active_projects.get(project_id) or self.load_project(project_id)
+        if not project:
+            return {"error": "Projet non trouvé"}
+        
+        task_id = str(uuid.uuid4())
+        operation_id = self.performance_monitor.start_operation(f"task_{task_id}")
+        
+        try:
+            # --- DÉBUT DE LA CORRECTION ---
+            # Fournir une valeur par défaut ('general') si project.project_type est None.
+            project_type_str = project.project_type or "general"
+            required_agents = self._determine_required_agents(task_description, project_type_str)
+            # --- FIN DE LA CORRECTION ---
+            
+            for agent_type in required_agents:
+                # ... (le reste de la méthode est inchangé) ...
+                if not self.agent_registry.get_agents_by_type(project_id, agent_type):
+                    agent = self.agent_factory.create_agent(agent_type=agent_type, project_id=project_id)
+                    self.agent_registry.register_agent(agent)
+                    if agent.name not in project.agents_involved:
+                        project.agents_involved.append(agent.name)
+            
+            result = self._execute_task_with_agents(project_id, task_description, required_agents)
+            
+            project.updated_at = datetime.now() # type: ignore
+            if result.get('completion_delta'):
+                project.completion_percentage = min(100.0, project.completion_percentage + result['completion_delta']) # type: ignore
+            self.db_manager.save_project(project)
+            
+            self.performance_monitor.end_operation(operation_id, success=True)
+            return result
+        except Exception as e:
+            self.performance_monitor.end_operation(operation_id, success=False, error_message=str(e))
+            return {"error": str(e)}
+    
+
+    def load_project(self, project_id: str) -> Optional[Project]:
+        """Charge un projet existant depuis la base de données."""
+        if project_id in self.active_projects:
+            return self.active_projects[project_id]
+        
+        # On demande simplement au db_manager de faire le travail
+        project = self.db_manager.get_project(project_id)
+        if not project:
+            return None
+        
+        # ... (le reste de la logique de load_project est correct) ...
+        latest_snapshot = self.snapshot_manager.get_latest_snapshot(project_id)
+        if latest_snapshot:
+            print(f"Snapshot {latest_snapshot.snapshot_id} trouvé.")
+        
+        self.active_projects[project_id] = project
+        print(f"📂 Projet '{project.name}' chargé")
+        return project
+
+    def list_projects(self) -> List[Dict[str, Any]]:
+        """Liste tous les projets en demandant au db_manager."""
+        # On demande la liste au db_manager
+        projects_objects = self.db_manager.list_projects()
+        # On convertit les objets en dictionnaires pour le reste de l'application si nécessaire
+        return [asdict(p) for p in projects_objects]
+
+    def get_project(self, project_id: str) -> Optional[Project]:
+        """Charge un projet. Alias pour load_project pour la cohérence."""
+        # On demande simplement au db_manager de faire le travail
+        return self.db_manager.get_project(project_id)
+    
+    
+    
+    def _determine_initial_agents(self, project_type: str, tech_stack: List[str]) -> List[str]:
+        """Détermine les agents initiaux nécessaires"""
+        agents = {"coordinator"}
+        if project_type in ["web_application", "mobile_app", "api_service"]:
+            agents.update(["architect", "developer", "tester"])
+        elif project_type == "data_pipeline":
+            agents.update(["architect", "analyzer"])
+        
+        if any(tech.lower() in ["react", "vue", "angular"] for tech in tech_stack):
+            agents.add("developer")
+        
+        return list(agents)
+    
+    def _determine_required_agents(self, task_description: str, project_type: str) -> List[str]:
+        """Détermine les agents nécessaires pour une tâche"""
+        task_lower = task_description.lower()
+        agents = set()
+        if any(word in task_lower for word in ["api", "endpoint", "backend", "database"]):
+            agents.update(["architect", "developer"])
+        elif any(word in task_lower for word in ["ui", "interface", "frontend"]):
+            agents.update(["developer"])
+        elif any(word in task_lower for word in ["test", "validation", "qa"]):
+            agents.add("tester")
+        elif any(word in task_lower for word in ["review", "analyze", "check"]):
+            agents.add("reviewer")
+        else:
+            agents.update(["coordinator", "developer"])
+        return list(agents)
+    
+    def _execute_task_with_agents(self, project_id: str, task_description: str, agent_types: List[str]) -> Dict[str, Any]:
+        """Exécute une tâche avec les agents spécifiés"""
+        agents: List[BaseAgent] = []
+        for agent_type in agent_types:
+            available_agents = self.agent_registry.get_agents_by_type(project_id, agent_type)
+            if available_agents:
+                agents.append(available_agents[0])
+        
+        if not agents: return {"error": "Aucun agent disponible"}
+        
+        results = []
+        for agent in agents:
+            try:
+                context = self.project_context.get_context_for_agent(project_id, agent.agent_type)
+                result = agent.execute_task(task_description, context)
+                results.append({"agent": agent.name, "result": result})
+            except Exception as e:
+                results.append({"agent": agent.name, "error": str(e)})
+        
+        return {"task": task_description, "agents_results": results, "completion_delta": 5.0, "status": "completed"}
+
+    def _summarize_context(self, context: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        """Résume le contexte pour l'affichage"""
+        if not context: return {}
+        return {
+            "files_count": len(context.get("files", {})),
+            "dependencies_count": len(context.get("dependencies", {})),
+            "last_update": context.get("last_update", "Unknown"),
+            "current_phase": context.get("current_phase", "Unknown")
+        }
+    
+    
+    
+    
+```
+
+---
+## 📄 Fichier : persistence/database.py
+
+```python
+"""
+Database configuration and connection management.
+"""
+
+from dataclasses import asdict
+import hashlib
+import os
+import json
+import logging
+import shutil
+from typing import Any, Dict, Generator, Optional, List
+from contextlib import contextmanager
+from datetime import datetime, timedelta
+
+from sqlalchemy import create_engine, event, text
+from sqlalchemy.orm import sessionmaker, Session
+from sqlalchemy.pool import StaticPool
+from typing import Any, Dict, Generator, Optional, List, Union
+from .models import Base, Project, Agent, Task, Context, Memory, Snapshot, Performance, ProjectStatus
+
+logger = logging.getLogger(__name__)
+
+class DatabaseManager:
+    """Manages database connections and sessions."""
+    
+    def __init__(self, database_url: Optional[str] = None):
+        """Initialize database manager."""
+        self.database_url = database_url or self._get_database_url()
+        self.engine = self._create_engine()
+        self.SessionLocal = sessionmaker(
+            autocommit=False,
+            autoflush=False,
+            bind=self.engine
+        )
+        self._setup_database()
+        self.logger = logging.getLogger(__name__) # Initialisation du logger
+    
+    def _get_database_url(self) -> str:
+        """Get database URL from environment or default to SQLite."""
+        return os.getenv(
+            'DATABASE_URL',
+            'sqlite:///./multiagent_system.db'
+        )
+    
+    def _create_engine(self):
+        """Create database engine with appropriate configuration."""
+        if self.database_url.startswith('sqlite'):
+            # SQLite configuration
+            engine = create_engine(
+                self.database_url,
+                connect_args={
+                    "check_same_thread": False,
+                    "timeout": 30
+                },
+                poolclass=StaticPool,
+                echo=os.getenv('DEBUG_SQL', 'false').lower() == 'true'
+            )
+            
+            # Enable foreign keys for SQLite
+            @event.listens_for(engine, "connect")
+            def set_sqlite_pragma(dbapi_connection, connection_record):
+                cursor = dbapi_connection.cursor()
+                cursor.execute("PRAGMA foreign_keys=ON")
+                cursor.execute("PRAGMA journal_mode=WAL")
+                cursor.execute("PRAGMA synchronous=NORMAL")
+                cursor.execute("PRAGMA cache_size=10000")
+                cursor.execute("PRAGMA temp_store=MEMORY")
+                cursor.close()
+        
+        else:
+            # PostgreSQL or other database configuration
+            engine = create_engine(
+                self.database_url,
+                pool_size=10,
+                max_overflow=20,
+                pool_pre_ping=True,
+                echo=os.getenv('DEBUG_SQL', 'false').lower() == 'true'
+            )
+        
+        return engine
+    
+    def compute_content_hash(self, content: str) -> str:
+        """Calcule le hash SHA-256 du contenu d'un fichier."""
+        return hashlib.sha256(content.encode('utf-8')).hexdigest()
+
+    
+
+
+    def _setup_database(self):
+        """Create database tables if they don't exist."""
+        try:
+            Base.metadata.create_all(bind=self.engine)
+            logger.info("Database tables created successfully")
+        except Exception as e:
+            logger.error(f"Error creating database tables: {e}")
+            raise
+    
+    def get_session(self) -> Session:
+        """Get a new database session."""
+        return self.SessionLocal()
+    
+    @contextmanager
+    def session_scope(self) -> Generator[Session, None, None]:
+        """Provide a transactional scope around a series of operations."""
+        session = self.get_session()
+        try:
+            yield session
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+    
+    # Fichier: persistence/database.py
+
+    def execute_query(self, query: str, params: tuple = ()) -> List[dict]:
+        """Execute a SELECT query and return results as a list of dictionaries."""
+        with self.session_scope() as session:
+            # CORRECTION: Utiliser text() pour encapsuler la requête SQL
+            result = session.execute(text(query), params)
+            return [dict(row._mapping) for row in result]
+
+    # Fichier: persistence/database.py
+
+    def execute_update(self, query: str, params: tuple = ()) -> int:
+        """Execute an INSERT/UPDATE/DELETE query and return affected rows."""
+        with self.session_scope() as session:
+            result = session.execute(text(query), params)
+            # The 'rowcount' attribute is available on the result of DML
+            # statements (UPDATE, INSERT, DELETE). Pylance may show a
+            # warning because the generic Result type doesn't guarantee it,
+            # but for this context, it is correct.
+            # We use # type: ignore to suppress the static analysis warning.
+            return result.rowcount  # type: ignore
+        
+    def close(self):
+        """Close database connections."""
+        if hasattr(self, 'engine'):
+            self.engine.dispose()
+    
+    def reset_database(self):
+        """Reset database by dropping and recreating all tables."""
+        try:
+            with self.session_scope():
+                Base.metadata.drop_all(bind=self.engine)
+                Base.metadata.create_all(bind=self.engine)
+            logger.info("Database reset successfully")
+        except Exception as e:
+            logger.error(f"Error resetting database: {e}")
+            raise
+    
+    def backup_database(self, backup_path: str):
+        """Create a backup of the database."""
+        if self.database_url.startswith('sqlite'):
+            db_path = self.database_url.replace('sqlite:///', '')
+            shutil.copy2(db_path, backup_path)
+            logger.info(f"Database backed up to {backup_path}")
+        else:
+            logger.warning("Backup not implemented for non-SQLite databases")
+    
+    # Fichier: persistence/database.py
+
+    def get_database_info(self) -> dict:
+        """Get database information and statistics."""
+        with self.session_scope() as session:
+            info = {
+                'database_url': self.database_url.split('@')[-1] if '@' in self.database_url else self.database_url,
+                'engine_info': str(self.engine.url),
+                'tables': []
+            }
+            
+            for table in Base.metadata.tables.values():
+                try:
+                    # CORRECTION: Utiliser text() ici aussi
+                    query = text(f"SELECT COUNT(*) FROM {table.name}")
+                    count = session.execute(query).scalar()
+                    info['tables'].append({
+                        'name': table.name,
+                        'count': count,
+                        'columns': [col.name for col in table.columns]
+                    })
+                except Exception as e:
+                    logger.warning(f"Could not get info for table {table.name}: {e}")
+            
+            return info
+
+    
+
+
+    def save_memory_entry(self, memory_data: Dict[str, Any]) -> bool:
+        """
+        Sauvegarde une entrée de mémoire à partir d'un dictionnaire.
+        """
+        try:
+            agent_name = memory_data['agent_name']
+            project_id = memory_data['project_id']
+            agent_query = "SELECT agent_id FROM agents WHERE name = ? AND project_id = ?"
+            agent_rows = self.execute_query(agent_query, (agent_name, project_id))
+
+            if not agent_rows:
+                self.logger.error(f"Agent '{agent_name}' non trouvé pour le projet '{project_id}'.")
+                return False
+            
+            agent_id = agent_rows[0]['agent_id']
+
+            query = """
+                INSERT OR REPLACE INTO memory 
+                (memory_id, agent_id, memory_type, content, importance, 
+                 created_at, accessed_at, access_count, tags)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """
+            params = (
+                memory_data['id'],
+                agent_id,
+                memory_data['memory_type'],
+                json.dumps(memory_data['content']),
+                memory_data['relevance_score'],
+                memory_data['created_at'],
+                memory_data['last_accessed'],
+                memory_data['access_count'],
+                json.dumps(memory_data['tags'])
+            )
+            self.execute_update(query, params)
+            return True
+        except Exception as e:
+            self.logger.error(f"Erreur lors de la sauvegarde de l'entrée mémoire: {e}")
+            return False
+
+    def save_code_snapshot(self, project_id: str, snapshot_data: Dict[str, Any]) -> bool:
+        """
+        Sauvegarde un snapshot de code à partir d'un dictionnaire.
+        """
+        try:
+            file_path = snapshot_data['file_path']
+            context_id = f"code_snapshot_{project_id}_{file_path}"
+
+            query = """
+                INSERT OR REPLACE INTO context
+                (context_id, project_id, context_type, data, created_at, updated_at, version)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """
+            params = (
+                context_id,
+                project_id,
+                'code_snapshot',
+                json.dumps(snapshot_data),
+                snapshot_data['timestamp'],
+                datetime.now().isoformat(),
+                snapshot_data['version']
+            )
+            self.execute_update(query, params)
+            self.logger.info(f"Snapshot de code sauvegardé pour {file_path}")
+            return True
+        except Exception as e:
+            self.logger.error(f"Erreur lors de la sauvegarde du snapshot de code pour {file_path}: {e}")
+            return False
+
+    def save_agent_configuration(self, config_data: Dict[str, Any]) -> bool:
+        """Saves an agent configuration from a dictionary."""
+        try:
+            query = """
+                INSERT OR REPLACE INTO agent_configurations
+                (name, agent_type, specialization, system_message, llm_config,
+                 max_consecutive_auto_reply, human_input_mode, code_execution_config,
+                 capabilities, dependencies)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """
+            params = (
+                config_data['name'],
+                config_data['agent_type'],
+                config_data['specialization'],
+                config_data['system_message'],
+                json.dumps(config_data['llm_config']),
+                config_data['max_consecutive_auto_reply'],
+                config_data['human_input_mode'],
+                json.dumps(config_data['code_execution_config']),
+                json.dumps(config_data['capabilities']),
+                json.dumps(config_data['dependencies'])
+            )
+            self.execute_update(query, params)
+            self.logger.info(f"Configuration sauvegardée pour l'agent {config_data['name']}")
+            return True
+        except Exception as e:
+            self.logger.error(f"Erreur lors de la sauvegarde de la config agent pour {config_data.get('name', 'UNKNOWN')}: {e}")
+            return False
+
+
+    def search_memories(self, project_id: str, agent_name: Optional[str], 
+                        memory_type: Optional[str], tags: Optional[List[str]], 
+                        limit: int) -> List[Dict[str, Any]]: # <-- CORRECTION ICI
+        """Recherche des mémoires en base de données et retourne une liste de dictionnaires."""
+        try:
+            params: List[Any] = []
+            conditions = ["project_id = ?"]
+            params.append(project_id)
+
+            if agent_name:
+                # Pour rechercher par nom, il faut joindre la table agents
+                # Cette partie est simplifiée ici. Une jointure serait plus propre.
+                agent_id_rows = self.execute_query("SELECT agent_id FROM agents WHERE name = ?", (agent_name,))
+                if agent_id_rows:
+                    agent_id = agent_id_rows[0]['agent_id']
+                    conditions.append("agent_id = ?")
+                    params.append(agent_id)
+                else:
+                    return [] # Aucun agent trouvé, donc aucune mémoire
+
+            if memory_type:
+                conditions.append("memory_type = ?")
+                params.append(memory_type)
+
+            if tags:
+                for tag in tags:
+                    conditions.append("tags LIKE ?")
+                    params.append(f'%"{tag}"%')
+
+            where_clause = " AND ".join(conditions)
+            query = f"""
+                SELECT * FROM memory 
+                WHERE {where_clause} 
+                ORDER BY importance DESC, accessed_at DESC 
+                LIMIT ?
+            """
+            params.append(limit)
+            
+            rows = self.execute_query(query, tuple(params))
+            
+            # Retourne directement les dictionnaires
+            return [dict(row) for row in rows]
+        except Exception as e:
+            self.logger.error(f"Erreur lors de la recherche de mémoires: {e}")
+            return []
+        
+    def update_memory_relevance(self, memory_id: str, new_relevance: float) -> bool:
+        """Met à jour le score de pertinence d'une mémoire."""
+        try:
+            query = "UPDATE memory SET importance = ? WHERE memory_id = ?"
+            self.execute_update(query, (new_relevance, memory_id))
+            return True
+        except Exception as e:
+            self.logger.error(f"Erreur lors de la mise à jour de la pertinence: {e}")
+            return False
+        
+    def mark_memory_obsolete(self, memory_id: str) -> bool:
+        """Marque une mémoire comme obsolète (par exemple en baissant sa pertinence)."""
+        try:
+            query = "UPDATE memory SET importance = 0.0 WHERE memory_id = ?"
+            self.execute_update(query, (memory_id,))
+            return True
+        except Exception as e:
+            self.logger.error(f"Erreur lors du marquage de la mémoire comme obsolète: {e}")
+            return False
+    def get_memory_stats(self, project_id: str) -> Dict[str, Any]:
+        """Récupère les statistiques de mémoire pour un projet."""
+        try:
+            # Nombre total
+            total_query = "SELECT COUNT(*) FROM memory WHERE project_id = ?"
+            total = self.execute_query(total_query, (project_id,))[0][0]
+            
+            # Répartition par type
+            types_query = "SELECT memory_type, COUNT(*) FROM memory WHERE project_id = ? GROUP BY memory_type"
+            types_rows = self.execute_query(types_query, (project_id,))
+            types_dist = {row['memory_type']: row['COUNT(*)'] for row in types_rows}
+            
+            # Pertinence moyenne
+            avg_rel_query = "SELECT AVG(importance) FROM memory WHERE project_id = ?"
+            avg_relevance = self.execute_query(avg_rel_query, (project_id,))[0][0] or 0.0
+
+            return {
+                "total": total,
+                "types": types_dist,
+                "avg_relevance": avg_relevance,
+                "last_cleanup": None  # Cette information n'est pas stockée ici
+            }
+        except Exception as e:
+            self.logger.error(f"Erreur lors de la récupération des stats mémoire: {e}")
+            return {}
+    def cleanup_old_memories(self, project_id: str, cutoff_date: datetime) -> int:
+        """Supprime les anciennes mémoires pour un projet."""
+        try:
+            query = "DELETE FROM memory WHERE project_id = ? AND last_accessed < ?"
+            return self.execute_update(query, (project_id, cutoff_date.isoformat()))
+        except Exception as e:
+            self.logger.error(f"Erreur lors du nettoyage des anciennes mémoires: {e}")
+            return 0    
+
+    
+            
+
+
+
+
+    def save_project_context(self, project_id: str, context_data: Dict[str, Any]) -> bool:
+        """Saves a project's context to the 'context' table."""
+        try:
+            context_id = f"project_main_{project_id}"
+            context_type = "project_main"
+            version = context_data.get('version', 1)
+            created_at = context_data.get('created_at', datetime.now().isoformat())
+            updated_at = datetime.now().isoformat()
+
+            query = """
+                INSERT OR REPLACE INTO context 
+                (context_id, project_id, context_type, data, created_at, updated_at, version)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """
+            params = (
+                context_id, project_id, context_type,
+                json.dumps(context_data), created_at, updated_at, version
+            )
+            
+            self.execute_update(query, params)
+            self.logger.info(f"Main context saved for project {project_id}")
+            return True
+        except Exception as e:
+            self.logger.error(f"Error saving project context: {e}")
+            return False
+
+    def load_project_context(self, project_id: str) -> Optional[Dict[str, Any]]:
+        """Loads a project's main context from the 'context' table."""
+        try:
+            context_id = f"project_main_{project_id}"
+            query = "SELECT data FROM context WHERE context_id = ?"
+            rows = self.execute_query(query, (context_id,))
+            
+            if rows:
+                return json.loads(rows[0]['data'])
+            
+            self.logger.warning(f"No main context found for project {project_id}")
+            return None
+        except Exception as e:
+            self.logger.error(f"Error loading project context: {e}")
+            return None
+        
+
+    
+    def save_agent_registration(self, registration_data: Dict[str, Any]) -> bool:
+        """Saves an agent registration event to the database."""
+        try:
+            query = """
+                INSERT INTO agent_registrations 
+                (agent_id, name, agent_type, project_id, registered_at, config)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """
+            params = (
+                registration_data.get("agent_id"),
+                registration_data.get("name"),
+                registration_data.get("agent_type"),
+                registration_data.get("project_id"),
+                registration_data.get("registered_at"),
+                json.dumps(registration_data.get("config", {}))
+            )
+            self.execute_update(query, params)
+            self.logger.info(f"Saved registration for agent {registration_data.get('agent_id')}")
+            return True
+        except Exception as e:
+            self.logger.error(f"Error saving agent registration: {e}")
+            return False
+
+    def save_agent_metrics(self, agent_id: str, metrics: Dict[str, Any]) -> bool:
+        """Saves final agent metrics upon unregistration."""
+        try:
+            query = """
+                INSERT OR REPLACE INTO agent_final_metrics
+                (agent_id, metrics, unregistered_at) VALUES (?, ?, ?)
+            """
+            params = (
+                agent_id,
+                json.dumps(metrics, default=str), # default=str pour gérer les datetime
+                metrics.get("unregistered_at")
+            )
+            self.execute_update(query, params)
+            self.logger.info(f"Saved final metrics for agent {agent_id}")
+            return True
+        except Exception as e:
+            self.logger.error(f"Error saving agent metrics: {e}")
+            return False
+     
+    def save_agent(self, agent: Agent) -> bool:
+        """Save or update an agent. Accepts a SQLAlchemy Agent model object."""
+        try:
+            with self.session_scope() as session:
+                session.merge(agent)
+            return True
+        except Exception as e:
+            self.logger.error(f"Error saving agent: {e}")
+            return False
+
+    def get_agent(self, agent_id: str) -> Optional[Agent]:
+        """Get an agent by ID. Returns a SQLAlchemy Agent model object."""
+        try:
+            with self.session_scope() as session:
+                return session.query(Agent).filter(Agent.id == agent_id).first()
+        except Exception as e:
+            self.logger.error(f"Error getting agent: {e}")
+            return None
+
+    def list_agents(self, project_id: Optional[str] = None) -> List[Agent]:
+        """List agents, optionally filtered by project. Returns a list of SQLAlchemy Agent model objects."""
+        try:
+            with self.session_scope() as session:
+                query = session.query(Agent)
+                if project_id:
+                    query = query.filter(Agent.project_id == project_id)
+                return query.order_by(Agent.created_at.desc()).all()
+        except Exception as e:
+            self.logger.error(f"Error listing agents: {e}")
+            return []
+
+    def delete_agent(self, agent_id: str) -> bool:
+        """Delete an agent and related data."""
+        try:
+            with self.session_scope() as session:
+                agent = session.query(Agent).filter(Agent.id == agent_id).first()
+                if agent:
+                    session.delete(agent)
+                    return True
+                return False
+        except Exception as e:
+            self.logger.error(f"Error deleting agent: {e}")
+            return False   
+   
+    
+    def save_project(self, project_data: Dict[str, Any]) -> bool:
+        """Save or update a project from a dictionary."""
+        try:
+            # CORRECTION : Gérer le status enum
+            status_value = project_data.get('status')
+            if hasattr(status_value, 'value'):  # Si c'est un enum
+                status_value = status_value
+            
+            query = """
+                INSERT OR REPLACE INTO projects 
+                (id, name, description, project_type, status, created_at, updated_at,
+                tech_stack, requirements, user_inputs, current_phase, completion_percentage,
+                agents_involved, file_structure, dependencies, metadata, settings)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """
+            
+            # CORRECTION : Gérer les dates datetime
+            created_at = project_data.get('created_at')
+            if isinstance(created_at, datetime):
+                created_at = created_at.isoformat()
+                
+            updated_at = project_data.get('updated_at')
+            if isinstance(updated_at, datetime):
+                updated_at = updated_at.isoformat()
+            
+            params = (
+                project_data.get('id'),
+                project_data.get('name'),
+                project_data.get('description'),
+                project_data.get('project_type'),
+                status_value,
+                created_at,
+                updated_at,
+                json.dumps(project_data.get('tech_stack', [])),
+                json.dumps(project_data.get('requirements', {})),
+                json.dumps(project_data.get('user_inputs', {})),
+                project_data.get('current_phase'),
+                project_data.get('completion_percentage'),
+                json.dumps(project_data.get('agents_involved', [])),
+                json.dumps(project_data.get('file_structure', {})),
+                json.dumps(project_data.get('dependencies', [])),
+                json.dumps(project_data.get('metadata', {})),  # CORRECTION : clé metadata
+                json.dumps(project_data.get('settings', {}))   # CORRECTION : clé settings
+            )
+            
+            self.execute_update(query, params)
+            return True
+        except Exception as e:
+            self.logger.error(f"Error saving project: {e}")
+            return False
+    
+
+    def get_project(self, project_id: str) -> Optional[Dict[str, Any]]:
+        """Récupère un projet par son ID depuis la base de données."""
+        try:
+            query = """
+                SELECT * FROM projects WHERE id = ?
+            """
+            rows = self.execute_query(query, (project_id,))
+            
+            if not rows:
+                return None
+                
+            project_data = dict(rows[0])
+            
+            # CORRECTION : Désérialiser les champs JSON
+            json_fields = ['tech_stack', 'requirements', 'user_inputs', 
+                        'agents_involved', 'file_structure', 'dependencies', 
+                        'metadata', 'settings']
+            
+            for field in json_fields:
+                if field in project_data and project_data[field]:
+                    try:
+                        project_data[field] = json.loads(project_data[field])
+                    except:
+                        project_data[field] = {} if field in ['requirements', 'user_inputs', 'metadata', 'settings'] else []
+            
+            return project_data
+            
+        except Exception as e:
+            self.logger.error(f"Error getting project: {e}")
+            return None
+
+
+    def list_projects(self) -> List[Dict[str, Any]]:
+        """Liste tous les projets de la base de données."""
+        try:
+            query = """
+                SELECT id, name, project_type, status, updated_at 
+                FROM projects 
+                ORDER BY updated_at DESC
+            """
+            rows = self.execute_query(query, ())
+            return [dict(row) for row in rows]
+        except Exception as e:
+            self.logger.error(f"Error listing projects: {e}")
+            return []
+    def load_project(self, project_id: str) -> Optional[Project]:
+        """Alias pour get_project."""
+        return self.get_project(project_id)
+    
+        
+    def load_agent_configuration(self, agent_name: str) -> Optional[Dict[str, Any]]:
+        """Loads an agent configuration from the database and returns it as a dictionary."""
+        try:
+            query = "SELECT * FROM agent_configurations WHERE name = ?"
+            rows = self.execute_query(query, (agent_name,))
+            if not rows:
+                return None
+
+            # Retourne directement le dictionnaire de la ligne de la base de données
+            return dict(rows[0])
+        except Exception as e:
+            self.logger.error(f"Error loading agent configuration for {agent_name}: {e}")
+            return None
+def get_database_manager() -> DatabaseManager:
+    """Get or create the global database manager instance."""
+    global _db_manager
+    if _db_manager is None:
+        _db_manager = DatabaseManager()
+    return _db_manager
+
+def get_database_session() -> Session:
+    """Get a new database session from the global manager."""
+    return get_database_manager().get_session()
+
+@contextmanager
+def get_db_session() -> Generator[Session, None, None]:
+    """Context manager for database sessions from the global manager."""
+    db_manager = get_database_manager()
+    with db_manager.session_scope() as session:
+        yield session
+
+def init_database(database_url: Optional[str] = None) -> DatabaseManager:
+    """Initialize the global database manager with an optional custom URL."""
+    global _db_manager
+    _db_manager = DatabaseManager(database_url)
+    return _db_manager
+
+def close_database():
+    """Close the global database connection."""
+    global _db_manager
+    if _db_manager:
+        _db_manager.close()
+        _db_manager = None
+
+
+```
+

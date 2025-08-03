@@ -1,0 +1,76 @@
+<div class="modal fade" id="createTaskModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <form id="createTaskForm">
+                <div class="modal-header">
+                    <h5 class="modal-title">Créer une Nouvelle Tâche</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label for="taskTitle" class="form-label">Titre de la Tâche</label>
+                        <input type="text" class="form-control" id="taskTitle" required>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="taskDescription" class="form-label">Description</label>
+                        <textarea class="form-control" id="taskDescription" rows="4" required></textarea>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="taskProject" class="form-label">Projet</label>
+                                <select class="form-select" id="taskProject" required>
+                                    <option value="">Sélectionner un projet</option>
+                                    <!-- Options loaded dynamically -->
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="taskPriority" class="form-label">Priorité</label>
+                                <select class="form-select" id="taskPriority">
+                                    <option value="low">Basse</option>
+                                    <option value="medium" selected>Moyenne</option>
+                                    <option value="high">Haute</option>
+                                    <option value="critical">Critique</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="taskAgents" class="form-label">Agents Assignés</label>
+                        <select class="form-select" id="taskAgents" multiple>
+                            <!-- Options loaded dynamically -->
+                        </select>
+                        <small class="form-text text-muted">Laissez vide pour assignation automatique</small>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label class="form-label">Options d'Exécution</label>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="autoStart" checked>
+                            <label class="form-check-label" for="autoStart">
+                                Démarrer automatiquement
+                            </label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="notifyCompletion">
+                            <label class="form-check-label" for="notifyCompletion">
+                                Notifier à la fin
+                            </label>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Annuler</button>
+                    <button type="submit" class="btn btn-info">
+                        <i class="fas fa-tasks"></i> Créer la Tâche
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>

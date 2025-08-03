@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Paramètres - Multi-Agent System{% endblock %}
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <h1><i class="fas fa-cog"></i> Paramètres Système</h1>
+        <hr>
+        <h4>Configuration Générale</h4>
+        <table class="table table-bordered">
+            <tbody>
+                {% for key, value in system_settings.items() %}
+                <tr>
+                    <th>{{ key|replace('_', ' ')|capitalize }}</th>
+                    <td>{{ value }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        <h4>Paramètres Agents</h4>
+        <table class="table table-bordered">
+            <tbody>
+                {% for key, value in agent_settings.items() %}
+                <tr>
+                    <th>{{ key|replace('_', ' ')|capitalize }}</th>
+                    <td>{{ value }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        <h4>Paramètres Projets</h4>
+        <table class="table table-bordered">
+            <tbody>
+                {% for key, value in project_settings.items() %}
+                <tr>
+                    <th>{{ key|replace('_', ' ')|capitalize }}</th>
+                    <td>{{ value }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

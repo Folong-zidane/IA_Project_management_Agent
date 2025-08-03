@@ -1,0 +1,112 @@
+<div class="modal fade" id="createAgentModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <form id="createAgentForm">
+                <div class="modal-header">
+                    <h5 class="modal-title">Créer un Nouvel Agent</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label for="agentType" class="form-label">Type d'Agent</label>
+                        <select class="form-select" id="agentType" required>
+                            <option value="">Sélectionner un type</option>
+                            <option value="developer">Développeur</option>
+                            <option value="architect">Architecte</option>
+                            <option value="analyzer">Analyste</option>
+                            <option value="coordinator">Coordinateur</option>
+                            <option value="tester">Testeur</option>
+                            <option value="reviewer">Réviseur</option>
+                        </select>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="agentName" class="form-label">Nom de l'Agent</label>
+                        <input type="text" class="form-control" id="agentName" placeholder="Ex: dev-frontend-01">
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="agentSpecialization" class="form-label">Spécialisation</label>
+                        <select class="form-select" id="agentSpecialization">
+                            <option value="">Aucune spécialisation</option>
+                            <option value="frontend">Frontend</option>
+                            <option value="backend">Backend</option>
+                            <option value="fullstack">Fullstack</option>
+                            <option value="mobile">Mobile</option>
+                            <option value="data">Data</option>
+                            <option value="security">Sécurité</option>
+                            <option value="devops">DevOps</option>
+                        </select>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="agentProject" class="form-label">Projet Associé</label>
+                        <select class="form-select" id="agentProject" required>
+                            <option value="">Sélectionner un projet</option>
+                            <!-- Options loaded dynamically -->
+                        </select>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label class="form-label">Capacités</label>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="capCodeGen" value="code_generation">
+                                    <label class="form-check-label" for="capCodeGen">Génération de code</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="capDebug" value="debugging">
+                                    <label class="form-check-label" for="capDebug">Débogage</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="capTest" value="testing">
+                                    <label class="form-check-label" for="capTest">Tests</label>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="capRefactor" value="refactoring">
+                                    <label class="form-check-label" for="capRefactor">Refactoring</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="capReview" value="code_review">
+                                    <label class="form-check-label" for="capReview">Revue de code</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="capDoc" value="documentation">
+                                    <label class="form-check-label" for="capDoc">Documentation</label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label class="form-label">Configuration LLM</label>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <label for="llmModel" class="form-label">Modèle</label>
+                                <select class="form-select" id="llmModel">
+                                    <option value="gpt-4">GPT-4</option>
+                                    <option value="gpt-3.5-turbo" selected>GPT-3.5 Turbo</option>
+                                    <option value="claude-3">Claude 3</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="llmTemperature" class="form-label">Température</label>
+                                <input type="number" class="form-control" id="llmTemperature" 
+                                       min="0" max="1" step="0.1" value="0.7">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Annuler</button>
+                    <button type="submit" class="btn btn-success">
+                        <i class="fas fa-user-plus"></i> Créer l'Agent
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>

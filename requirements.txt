@@ -1,0 +1,97 @@
+<<<<<<< HEAD
+
+
+# Fichier: requirements.txt
+
+# Frameworks Backend
+fastapi
+uvicorn[standard]  # Serveur pour FastAPI, [standard] inclut les dépendances recommandées
+flask             # Présent dans vos dépendances, même si main.py est FastAPI
+flask-cors        # Probablement utilisé avec Flask
+
+# Frameworks IA & Machine Learning
+langchain
+langchain-community
+langchain-anthropic
+langchain-openai
+openai
+transformers
+torch
+sentence-transformers
+onnx
+onnxruntime
+accelerate
+
+# Base de données vectorielle
+chromadb
+
+# Utilitaires
+python-dotenv
+requests
+requests-toolbelt
+beautifulsoup4
+coloredlogs
+=======
+# Core dependencies
+fastapi==0.104.1
+uvicorn[standard]==0.24.0
+pydantic<3,>=2.5.0  # Allow minor updates but stay on version 2
+pydantic-settings==2.1.0
+sqlalchemy==2.0.23
+alembic==1.13.1
+psycopg2-binary==2.9.9
+redis==5.0.1
+celery            # Unpinned: v5.3.4 may have issues with Python 3.12. Let pip choose a compatible version.
+flower==2.0.1
+
+# AI/ML dependencies - Often updated, better to unpin for latest features/fixes
+openai
+anthropic
+google-generativeai
+tiktoken
+numpy             # CRITICAL FIX: Unpinned. v1.24.4 fails to build on Python 3.12.
+pandas            # Unpinned to stay in sync with the new numpy version.
+
+# Google Cloud dependencies
+google-api-core
+google-cloud-storage
+googleapis-common-protos
+
+# Web and API
+jinja2==3.1.2
+python-multipart==0.0.6
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+python-dotenv==1.0.0
+httpx==0.25.2
+aiofiles==23.2.1
+
+# Database and caching
+asyncpg==0.29.0
+aioredis==2.0.1
+pymongo==4.6.0
+
+# Monitoring and logging
+prometheus-client==0.19.0
+structlog==23.2.0
+sentry-sdk[fastapi]==1.38.0
+
+# Development and testing (these are often better in a separate requirements-dev.txt)
+pytest==7.4.3
+pytest-asyncio==0.21.1
+pytest-cov==4.1.0
+black==23.11.0
+flake8==6.1.0
+mypy==1.7.1
+pre-commit==3.6.0
+isort==5.12.0
+
+# Utilities
+click==8.1.7
+rich==13.7.0
+typer==0.9.0
+pyyaml==6.0.1
+toml==0.10.2
+python-slugify==8.0.1
+croniter==2.0.1
+>>>>>>> db3ff469 (first commit)
